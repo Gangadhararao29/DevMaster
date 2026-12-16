@@ -1,8 +1,10 @@
 node_modules/
 build/
 dist/
+dist-win/
 coverage/
 .DS_Store
 *.log
+*.db
 .env*
 !.env.example

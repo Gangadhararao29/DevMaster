@@ -72,6 +72,7 @@ export async function startLocalDesktopServer(options: {
       allowDynamicLoopbackPort: false,
     },
     defaultProjectPath: process.cwd(),
+    scanCacheTtlMs: 30_000,
   });
 
   const fallbackBase =
@@ -145,6 +146,7 @@ export async function startLocalDesktopServer(options: {
     close: () =>
       new Promise<void>((resolve, reject) => {
         store.close();
+        server.closeAllConnections?.();
         server.close((err) => (err ? reject(err) : resolve()));
       }),
   };

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,6 +7,13 @@ import esbuild from 'esbuild';
 const rootDir = path.resolve(import.meta.dirname, '..');
 const distClientDir = path.join(rootDir, 'dist');
 const pkgOutDir = path.join(rootDir, 'dist-win');
+
+const nodeMajor = Number.parseInt(process.versions.node.split('.')[0] ?? '0', 10);
+if (Number.isNaN(nodeMajor) || nodeMajor < 22) {
+  throw new Error(
+    `Node.js 22+ is required for node:sqlite and SEA packaging (detected ${process.versions.node}).`,
+  );
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -36,13 +44,24 @@ function collectFiles(dir, prefix = '') {
   return results;
 }
 
+function sha256File(filePath) {
+  const hash = crypto.createHash('sha256');
+  hash.update(fs.readFileSync(filePath));
+  return hash.digest('hex');
+}
+
 fs.rmSync(pkgOutDir, {recursive: true, force: true});
 fs.mkdirSync(pkgOutDir, {recursive: true});
 
 console.log('1. Building React + Vite frontend...');
-execFileSync('npx', ['vite', 'build'], {cwd: rootDir, stdio: 'inherit'});
+const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+execFileSync(npxCmd, ['vite', 'build'], {
+  cwd: rootDir,
+  stdio: 'inherit',
+  shell: process.platform === 'win32',
+});
 
-console.log('2. Embedding built frontend assets into single bundle...');
+console.log('2. Embedding built frontend assets into standalone CJS bundle...');
 const embeddedAssets = collectFiles(distClientDir);
 const generatedEntryPath = path.join(pkgOutDir, 'entry-embedded.ts');
 fs.writeFileSync(
@@ -97,7 +116,7 @@ execFileSync(process.execPath, ['--experimental-sea-config', seaConfigPath], {
   stdio: 'inherit',
 });
 
-console.log('4. Writing Windows .bat launcher and .exe injector script...');
+console.log('4. Writing Windows .bat launcher, .exe injector, and release scripts...');
 fs.writeFileSync(
   path.join(pkgOutDir, 'devdoctor.bat'),
   [
@@ -119,11 +138,69 @@ fs.writeFileSync(
     '@echo off',
     'setlocal',
     'REM Builds self-contained devdoctor.exe on Windows using Node.js 22+ and postject',
-    'copy /Y "%ProgramFiles%\\nodejs\\node.exe" "%~dp0devdoctor.exe"',
-    'npx postject "%~dp0devdoctor.exe" NODE_SEA_BLOB "%~dp0sea-prep.blob" --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
-    'echo Created devdoctor.exe',
+    'set "SCRIPT_DIR=%~dp0"',
+    'set "NODE_BIN=%ProgramFiles%\\nodejs\\node.exe"',
+    'if not exist "%NODE_BIN%" (',
+    '  for /f "delims=" %%I in (\'where node 2^>nul\') do set "NODE_BIN=%%I" & goto :found_node',
+    ')',
+    ':found_node',
+    'if not exist "%NODE_BIN%" (',
+    '  echo Node.js 22+ executable not found. Install Node.js 22+ before building devdoctor.exe.',
+    '  exit /b 1',
+    ')',
+    'copy /Y "%NODE_BIN%" "%SCRIPT_DIR%devdoctor.exe" >nul',
+    'call npx --yes postject "%SCRIPT_DIR%devdoctor.exe" NODE_SEA_BLOB "%SCRIPT_DIR%sea-prep.blob" --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
+    'if errorlevel 1 exit /b 1',
+    'echo Running standalone executable smoke checks...',
+    '"%SCRIPT_DIR%devdoctor.exe" --help >nul',
+    'if errorlevel 1 exit /b 1',
+    '"%SCRIPT_DIR%devdoctor.exe" scan --offline --json >nul',
+    'if errorlevel 1 exit /b 1',
+    'powershell -NoProfile -Command "Get-FileHash \'%SCRIPT_DIR%devdoctor.exe\' -Algorithm SHA256 | ForEach-Object { ($_.Hash.ToLower() + \'  devdoctor.exe\') } | Out-File -FilePath \'%SCRIPT_DIR%SHA256SUMS.exe.txt\' -Encoding ascii"',
+    'powershell -NoProfile -Command "Compress-Archive -Force -Path \'%SCRIPT_DIR%devdoctor.exe\',\'%SCRIPT_DIR%devdoctor.bat\',\'%SCRIPT_DIR%SHA256SUMS.exe.txt\' -DestinationPath \'%SCRIPT_DIR%devdoctor-win-x64.zip\'"',
+    'echo Created and verified devdoctor.exe + devdoctor-win-x64.zip',
   ].join('\r\n') + '\r\n',
   'utf8',
 );
 
-console.log(`Packaged standalone bundle, SEA blob, and .bat launchers in ${pkgOutDir}`);
+console.log('5. Writing SHA-256 checksums and packaging manifest...');
+const artifactNames = [
+  'devdoctor.cjs',
+  'sea-prep.blob',
+  'sea-config.json',
+  'devdoctor.bat',
+  'build-exe.bat',
+];
+
+const checksumLines = [];
+const artifactChecksums = {};
+for (const name of artifactNames) {
+  const full = path.join(pkgOutDir, name);
+  const digest = sha256File(full);
+  artifactChecksums[name] = digest;
+  checksumLines.push(`${digest}  ${name}`);
+}
+
+fs.writeFileSync(path.join(pkgOutDir, 'SHA256SUMS.txt'), `${checksumLines.join('\n')}\n`, 'utf8');
+fs.writeFileSync(
+  path.join(pkgOutDir, 'packaging-manifest.json'),
+  JSON.stringify(
+    {
+      generatedAt: new Date().toISOString(),
+      nodeVersion: process.versions.node,
+      hostPlatform: process.platform,
+      embeddedAssetCount: Object.keys(embeddedAssets).length,
+      nativeModulesExternal: ['node:sqlite'],
+      artifacts: artifactChecksums,
+      windowsExecutableNote:
+        'Run build-exe.bat on Windows with Node.js 22+ to inject sea-prep.blob into devdoctor.exe, verify --help/scan, and build devdoctor-win-x64.zip.',
+    },
+    null,
+    2,
+  ),
+  'utf8',
+);
+
+console.log(
+  `Packaged standalone bundle (${Object.keys(embeddedAssets).length} embedded assets), SEA blob, launchers, and SHA256SUMS.txt in ${pkgOutDir}`,
+);

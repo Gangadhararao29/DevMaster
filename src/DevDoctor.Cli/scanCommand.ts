@@ -1,14 +1,18 @@
+import crypto from 'node:crypto';
 import {
   DetectionStatus,
+  EnvironmentHealthService,
   ToolScanner,
-  analyzePathDiagnostics,
+  analyzeEnvironmentPathDiagnostics,
   type DetectionResult,
+  type EnvironmentHealthReport,
   type PathDiagnosticFinding,
 } from '../DevDoctor.Core/index.ts';
 import {
   NodeEnvironmentProvider,
   NodeFileSystem,
   ProcessRunner,
+  RefreshedEnvironmentProvider,
   SqliteStore,
   VersionFeedService,
   WindowsRegistryReader,
@@ -20,6 +24,7 @@ export function formatScanReport(
   results: readonly DetectionResult[],
   pathFindings: readonly PathDiagnosticFinding[] = [],
   feeds?: VersionFeedSnapshot,
+  health?: EnvironmentHealthReport,
 ): string {
   const lines: string[] = ['Dev Doctor — Machine Scan', ''];
 
@@ -33,11 +38,21 @@ export function formatScanReport(
       );
     }
 
+    const metaParts: string[] = [];
+    if (result.installSource) metaParts.push(`Source: ${result.installSource}`);
+    if (result.architecture) metaParts.push(`Arch: ${result.architecture}`);
+    if (result.versionManager) metaParts.push(`Manager: ${result.versionManager}`);
+    if (metaParts.length > 0) {
+      lines.push(`  Metadata: ${metaParts.join(' | ')}`);
+    }
+
     if (result.versions.length === 0) {
       if (result.status === DetectionStatus.Missing) {
         lines.push('  No installations found.');
       } else if (result.status === DetectionStatus.Unknown) {
         lines.push('  Installation status could not be verified.');
+      } else if (result.status === DetectionStatus.Unhealthy) {
+        lines.push('  Installation detected but unhealthy.');
       }
     } else {
       const sdks = result.versions.filter((v) => v.kind === 'sdk');
@@ -87,6 +102,14 @@ export function formatScanReport(
     lines.push('');
   }
 
+  if (health) {
+    lines.push(`Operational Health [${health.overallStatus.toUpperCase()}]:`);
+    for (const check of health.checks) {
+      lines.push(`  [${check.status.toUpperCase()}] ${check.title}: ${check.summary}`);
+    }
+    lines.push('');
+  }
+
   if (feeds) {
     lines.push('Release Feeds (.NET & Node.js):');
     for (const feed of [feeds.dotnet, feeds.nodejs]) {
@@ -103,20 +126,31 @@ export function formatScanReport(
 
 export async function runScan(
   jsonOutput: boolean,
-  options: {offline?: boolean} = {},
+  options: {offline?: boolean; dbPath?: string; failOnUnhealthy?: boolean} = {},
 ): Promise<number> {
   const processRunner = new ProcessRunner();
   const fs = new NodeFileSystem();
-  const env = new NodeEnvironmentProvider();
+  const baseEnv = new NodeEnvironmentProvider();
   const registry = new WindowsRegistryReader(processRunner);
+  const registrySnapshot = await registry.readPathValues();
+  const env =
+    baseEnv.platform === 'win32'
+      ? new RefreshedEnvironmentProvider(baseEnv, registrySnapshot)
+      : baseEnv;
 
   const scanner = new ToolScanner(processRunner, fs, env);
   const results = await scanner.scanAll();
-  const registrySnapshot = await registry.readPathValues();
-  const pathFindings = analyzePathDiagnostics(results, env, registrySnapshot);
+  const pathFindings = await analyzeEnvironmentPathDiagnostics(
+    results,
+    env,
+    fs,
+    registrySnapshot,
+  );
+  const healthService = new EnvironmentHealthService(processRunner, fs, env);
+  const health = await healthService.evaluate(results, pathFindings, registrySnapshot);
 
   let feeds: VersionFeedSnapshot | undefined;
-  const store = new SqliteStore(getDefaultDbPath());
+  const store = new SqliteStore(options.dbPath ?? getDefaultDbPath());
   try {
     const feedService = new VersionFeedService(
       store,
@@ -127,16 +161,32 @@ export async function runScan(
         : undefined,
     );
     feeds = await feedService.getFeeds({forceRefresh: !options.offline});
+
+    const installedCount = results.filter((d) => d.status === DetectionStatus.Installed).length;
+    store.insertHistory({
+      id: crypto.randomUUID(),
+      scannedAt: new Date().toISOString(),
+      kind: 'machine-scan',
+      projectPath: null,
+      projectName: null,
+      ready: health.overallStatus === 'healthy',
+      summary: `${installedCount}/${results.length} tools installed · ${health.overallStatus}`,
+      payloadJson: JSON.stringify({detections: results, pathFindings, health}),
+    });
   } finally {
     store.close();
   }
 
   if (jsonOutput) {
     process.stdout.write(
-      `${JSON.stringify({results, pathFindings, feeds}, null, 2)}\n`,
+      `${JSON.stringify({results, pathFindings, health, feeds}, null, 2)}\n`,
     );
   } else {
-    process.stdout.write(`${formatScanReport(results, pathFindings, feeds)}\n`);
+    process.stdout.write(`${formatScanReport(results, pathFindings, feeds, health)}\n`);
+  }
+
+  if (options.failOnUnhealthy && health.overallStatus === 'unhealthy') {
+    return 2;
   }
   return 0;
 }

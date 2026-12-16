@@ -1,12 +1,18 @@
 import type {
   DetectionResult,
+  DevelopmentProfile,
+  EnvironmentHealthReport,
   PathDiagnosticFinding,
+  PlanAction,
+  ProfileValidationReport,
   ProjectAnalysisReport,
   RemediationPlan,
   ToolDefinition,
 } from '../DevDoctor.Core/index.ts';
 import type {
   ExecutionStreamEvent,
+  InstallationHistoryEntry,
+  PackageAvailabilityResult,
   ScanHistoryEntry,
   VersionFeedSnapshot,
 } from '../DevDoctor.Infrastructure/index.ts';
@@ -16,11 +22,18 @@ export interface ScanResponse {
   readonly platform: string;
   readonly detections: DetectionResult[];
   readonly pathFindings: PathDiagnosticFinding[];
+  readonly health?: EnvironmentHealthReport;
   readonly feeds: VersionFeedSnapshot;
 }
 
 export interface ProjectCheckResponse {
   readonly report: ProjectAnalysisReport;
+  readonly plan: RemediationPlan;
+  readonly detections: DetectionResult[];
+}
+
+export interface ProfileCheckResponse {
+  readonly report: ProfileValidationReport;
   readonly plan: RemediationPlan;
   readonly detections: DetectionResult[];
 }
@@ -71,9 +84,12 @@ export class DevDoctorApiClient {
     return this.requestJson('/api/catalogue');
   }
 
-  runScan(refreshFeeds = false): Promise<ScanResponse> {
-    const query = refreshFeeds ? '?refreshFeeds=1' : '';
-    return this.requestJson(`/api/scan${query}`);
+  runScan(refreshFeeds = false, refreshScan = false): Promise<ScanResponse> {
+    const params = new URLSearchParams();
+    if (refreshFeeds) params.set('refreshFeeds', '1');
+    if (refreshScan) params.set('refresh', '1');
+    const qs = params.toString();
+    return this.requestJson(`/api/scan${qs ? `?${qs}` : ''}`);
   }
 
   checkProject(folderPath: string): Promise<ProjectCheckResponse> {
@@ -83,10 +99,38 @@ export class DevDoctorApiClient {
     });
   }
 
-  createToolInstallPlan(toolId: string): Promise<{plan: RemediationPlan}> {
+  getProfiles(): Promise<{profiles: DevelopmentProfile[]}> {
+    return this.requestJson('/api/profiles');
+  }
+
+  saveProfile(profile: DevelopmentProfile): Promise<{profile: DevelopmentProfile}> {
+    return this.requestJson('/api/profiles', {
+      method: 'POST',
+      body: JSON.stringify(profile),
+    });
+  }
+
+  checkProfile(profileId: string): Promise<ProfileCheckResponse> {
+    return this.requestJson(`/api/profiles/${encodeURIComponent(profileId)}/check`, {
+      method: 'POST',
+    });
+  }
+
+  checkPackageAvailability(
+    toolId: string,
+    version?: string,
+  ): Promise<PackageAvailabilityResult> {
+    const qs = version ? `?version=${encodeURIComponent(version)}` : '';
+    return this.requestJson(`/api/packages/${encodeURIComponent(toolId)}/availability${qs}`);
+  }
+
+  createToolInstallPlan(
+    toolId: string,
+    options?: {targetVersion?: string; actionKind?: 'install' | 'update'},
+  ): Promise<{plan: RemediationPlan}> {
     return this.requestJson('/api/plans/tool', {
       method: 'POST',
-      body: JSON.stringify({toolId}),
+      body: JSON.stringify({toolId, ...options}),
     });
   }
 
@@ -139,8 +183,29 @@ export class DevDoctorApiClient {
     }
   }
 
+  cancelPlanAction(planId: string, actionId: string): Promise<{cancelled: boolean}> {
+    return this.requestJson(
+      `/api/plans/${encodeURIComponent(planId)}/actions/${encodeURIComponent(actionId)}/cancel`,
+      {method: 'POST'},
+    );
+  }
+
+  retryPlanAction(
+    planId: string,
+    actionId: string,
+  ): Promise<{planId: string; action: PlanAction; plan: RemediationPlan}> {
+    return this.requestJson(
+      `/api/plans/${encodeURIComponent(planId)}/actions/${encodeURIComponent(actionId)}/retry`,
+      {method: 'POST'},
+    );
+  }
+
   getHistory(limit = 25): Promise<{entries: ScanHistoryEntry[]}> {
     return this.requestJson(`/api/history?limit=${limit}`);
+  }
+
+  getInstallations(limit = 25): Promise<{entries: InstallationHistoryEntry[]}> {
+    return this.requestJson(`/api/installations?limit=${limit}`);
   }
 
   exportWinGet(): Promise<ExportFileResponse> {
@@ -149,5 +214,9 @@ export class DevDoctorApiClient {
 
   exportManifest(): Promise<ExportFileResponse> {
     return this.requestJson('/api/export/manifest');
+  }
+
+  exportReport(format: 'json' | 'markdown'): Promise<ExportFileResponse> {
+    return this.requestJson(`/api/export/report?format=${format}`);
   }
 }

@@ -20,6 +20,8 @@ export interface IFileSystem {
   exists(targetPath: string): Promise<boolean>;
   isFile(targetPath: string): Promise<boolean>;
   isDirectory(targetPath: string): Promise<boolean>;
+  isSymbolicLink?(targetPath: string): Promise<boolean>;
+  realPath?(targetPath: string): Promise<string | null>;
   readDirectory(dirPath: string): Promise<readonly string[]>;
   getFileSize(filePath: string): Promise<number | null>;
   readTextFile(filePath: string): Promise<string | null>;

@@ -56,6 +56,8 @@ export class FakeFileSystem implements IFileSystem {
   private readonly files = new Map<string, {path: string; size: number}>();
   private readonly contents = new Map<string, string>();
   private readonly dirs = new Map<string, string>();
+  private readonly symlinks = new Set<string>();
+  private readonly realPaths = new Map<string, string>();
   private readonly platform: string;
 
   constructor(platform = 'win32') {
@@ -85,6 +87,24 @@ export class FakeFileSystem implements IFileSystem {
     this.dirs.set(normalizePathKey(normalized, this.platform), normalized);
   }
 
+  addSymlink(targetPath: string, isDir = true): void {
+    const normalized = normalizePathSeparators(targetPath, this.platform);
+    const key = normalizePathKey(normalized, this.platform);
+    this.symlinks.add(key);
+    if (isDir) {
+      this.addDirectory(normalized);
+    } else {
+      this.addFile(normalized);
+    }
+  }
+
+  setRealPath(aliasPath: string, canonicalPath: string): void {
+    this.realPaths.set(
+      normalizePathKey(aliasPath, this.platform),
+      normalizePathSeparators(canonicalPath, this.platform),
+    );
+  }
+
   async exists(targetPath: string): Promise<boolean> {
     const key = normalizePathKey(targetPath, this.platform);
     return this.files.has(key) || this.dirs.has(key);
@@ -96,6 +116,15 @@ export class FakeFileSystem implements IFileSystem {
 
   async isDirectory(targetPath: string): Promise<boolean> {
     return this.dirs.has(normalizePathKey(targetPath, this.platform));
+  }
+
+  async isSymbolicLink(targetPath: string): Promise<boolean> {
+    return this.symlinks.has(normalizePathKey(targetPath, this.platform));
+  }
+
+  async realPath(targetPath: string): Promise<string | null> {
+    const key = normalizePathKey(targetPath, this.platform);
+    return this.realPaths.get(key) ?? normalizePathSeparators(targetPath, this.platform);
   }
 
   async readDirectory(dirPath: string): Promise<readonly string[]> {

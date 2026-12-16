@@ -2,21 +2,31 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import express, {type Express, type Request, type Response} from 'express';
 import {
+  BUILTIN_DEVELOPMENT_PROFILES,
   BUILTIN_TOOL_CATALOGUE,
+  EnvironmentHealthService,
   PlanGenerator,
   ProjectAnalyzer,
   ToolScanner,
-  analyzePathDiagnostics,
+  analyzeEnvironmentPathDiagnostics,
+  evaluateProfile,
+  parseDevelopmentProfile,
   type DetectionResult,
+  type DevelopmentProfile,
+  type EnvironmentHealthReport,
   type IEnvironmentProvider,
   type IFileSystem,
   type IProcessRunner,
   type IRegistryReader,
+  type PathDiagnosticFinding,
+  type ProfileValidationReport,
   type ProjectAnalysisReport,
   type RemediationPlan,
 } from '../DevDoctor.Core/index.ts';
 import {
   RefreshedEnvironmentProvider,
+  exportJsonDiagnosticReport,
+  exportMarkdownDiagnosticReport,
   exportTeamManifest,
   exportWinGetConfigurationYaml,
   type IActionExecutor,
@@ -39,6 +49,8 @@ export interface DevDoctorAppDependencies {
   readonly feedService: VersionFeedService;
   readonly securityPolicy: SecurityPolicy;
   readonly defaultProjectPath?: string;
+  readonly planTtlMs?: number;
+  readonly scanCacheTtlMs?: number;
 }
 
 export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
@@ -51,9 +63,73 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
   api.use(createBearerAuthMiddleware(deps.securityPolicy.sessionToken));
 
   const planStore = new Map<string, RemediationPlan>();
+  const runningActions = new Map<string, AbortController>();
+  const consumedActions = new Set<string>();
   const planGenerator = new PlanGenerator();
+
+  // Persistent scanner instance for safe TTL caching on Windows/Linux
+  let cachedScanner = new ToolScanner(deps.processRunner, deps.fs, deps.env, {
+    cacheTtlMs: deps.scanCacheTtlMs ?? 0,
+  });
+
   let lastDetections: DetectionResult[] = [];
+  let lastPathFindings: PathDiagnosticFinding[] = [];
+  let lastHealthReport: EnvironmentHealthReport | null = null;
   let lastProjectReport: ProjectAnalysisReport | null = null;
+  let lastProfileReport: ProfileValidationReport | null = null;
+
+  const getAllProfiles = (): DevelopmentProfile[] => {
+    const customRows = deps.store.listProfiles();
+    const customProfiles: DevelopmentProfile[] = [];
+    for (const row of customRows) {
+      try {
+        customProfiles.push(parseDevelopmentProfile(JSON.parse(row.payloadJson)));
+      } catch {
+        // Ignore corrupt stored profile row
+      }
+    }
+    const builtInIds = new Set(BUILTIN_DEVELOPMENT_PROFILES.map((p) => p.id));
+    return [
+      ...BUILTIN_DEVELOPMENT_PROFILES.map((b) => {
+        const override = customProfiles.find((c) => c.id === b.id);
+        return override ? {...override, isBuiltIn: true} : b;
+      }),
+      ...customProfiles.filter((c) => !builtInIds.has(c.id)),
+    ];
+  };
+
+  const runEffectiveScan = async (forceRefresh = false) => {
+    const registrySnapshot = await deps.registry.readPathValues();
+    const effectiveEnv =
+      deps.env.platform === 'win32'
+        ? new RefreshedEnvironmentProvider(deps.env, registrySnapshot)
+        : deps.env;
+
+    if (forceRefresh || deps.env.platform === 'win32') {
+      cachedScanner = new ToolScanner(deps.processRunner, deps.fs, effectiveEnv, {
+        cacheTtlMs: deps.scanCacheTtlMs ?? 0,
+      });
+    }
+
+    const detections = await cachedScanner.scanAll({forceRefresh});
+    const pathFindings = await analyzeEnvironmentPathDiagnostics(
+      detections,
+      effectiveEnv,
+      deps.fs,
+      registrySnapshot,
+    );
+    const healthService = new EnvironmentHealthService(
+      deps.processRunner,
+      deps.fs,
+      effectiveEnv,
+    );
+    const health = await healthService.evaluate(detections, pathFindings, registrySnapshot);
+
+    lastDetections = detections;
+    lastPathFindings = pathFindings;
+    lastHealthReport = health;
+    return {detections, pathFindings, health};
+  };
 
   api.get('/health', (_req: Request, res: Response) => {
     res.json({
@@ -69,21 +145,12 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
 
   api.get('/scan', async (req: Request, res: Response) => {
     const forceRefreshFeed = req.query.refreshFeeds === '1';
-    const registrySnapshot = await deps.registry.readPathValues();
-    const effectiveEnv =
-      deps.env.platform === 'win32'
-        ? new RefreshedEnvironmentProvider(deps.env, registrySnapshot)
-        : deps.env;
-
-    const scanner = new ToolScanner(deps.processRunner, deps.fs, effectiveEnv);
-    const detections = await scanner.scanAll();
-    lastDetections = detections;
-
-    const pathFindings = analyzePathDiagnostics(detections, effectiveEnv, registrySnapshot);
+    const forceRefreshScan = req.query.refresh === '1' || forceRefreshFeed;
+    const {detections, pathFindings, health} = await runEffectiveScan(forceRefreshScan);
     const feeds = await deps.feedService.getFeeds({forceRefresh: forceRefreshFeed});
 
     const installedCount = detections.filter((d) => d.status === 'installed').length;
-    const summary = `${installedCount}/${detections.length} tools installed`;
+    const summary = `${installedCount}/${detections.length} tools installed · ${health.overallStatus}`;
     const scannedAt = new Date().toISOString();
 
     deps.store.insertHistory({
@@ -92,9 +159,9 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
       kind: 'machine-scan',
       projectPath: null,
       projectName: null,
-      ready: null,
+      ready: health.overallStatus === 'healthy',
       summary,
-      payloadJson: JSON.stringify({detections, pathFindings}),
+      payloadJson: JSON.stringify({detections, pathFindings, health}),
     });
 
     res.json({
@@ -102,6 +169,7 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
       platform: deps.env.platform,
       detections,
       pathFindings,
+      health,
       feeds,
     });
   });
@@ -129,22 +197,15 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
       return;
     }
 
-    const registrySnapshot = await deps.registry.readPathValues();
-    const effectiveEnv =
-      deps.env.platform === 'win32'
-        ? new RefreshedEnvironmentProvider(deps.env, registrySnapshot)
-        : deps.env;
-
-    const scanner = new ToolScanner(deps.processRunner, deps.fs, effectiveEnv);
-    const detections = await scanner.scanAll();
-    lastDetections = detections;
-
+    const {detections} = await runEffectiveScan(false);
     const analyzer = new ProjectAnalyzer(deps.fs, deps.env.platform);
     const report = await analyzer.analyze(resolvedFolder, detections);
     lastProjectReport = report;
 
     const planId = `plan-${crypto.randomUUID()}`;
-    const plan = planGenerator.createPlan(report, planId);
+    const plan = planGenerator.createPlan(report, planId, {
+      ttlMs: deps.planTtlMs,
+    });
     planStore.set(plan.planId, plan);
 
     const satisfiedCount = report.checks.filter((c) => c.status === 'satisfied').length;
@@ -168,8 +229,127 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
     });
   });
 
+  api.get('/profiles', (_req: Request, res: Response) => {
+    res.json({profiles: getAllProfiles()});
+  });
+
+  api.post('/profiles', (req: Request, res: Response) => {
+    try {
+      const profile = parseDevelopmentProfile(req.body);
+      deps.store.saveProfile(
+        profile.id,
+        profile.name,
+        profile.description,
+        JSON.stringify(profile),
+        new Date().toISOString(),
+      );
+      res.status(201).json({profile});
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Invalid profile definition.',
+      });
+    }
+  });
+
+  api.post('/profiles/:profileId/check', async (req: Request, res: Response) => {
+    const profile = getAllProfiles().find((p) => p.id === req.params.profileId);
+    if (!profile) {
+      res.status(404).json({error: `Unknown profile "${req.params.profileId}".`});
+      return;
+    }
+
+    const {detections} = await runEffectiveScan(false);
+    const report = evaluateProfile(profile, detections);
+    lastProfileReport = report;
+
+    const syntheticProjectReport: ProjectAnalysisReport = {
+      projectPath: `profile:${profile.id}`,
+      projectName: profile.name,
+      analyzedAt: report.checkedAt,
+      detectedFiles: [],
+      technologies: [profile.name],
+      requirements: report.checks
+        .filter((c) => c.rule.required)
+        .map((c) => ({
+          id: `profile:${profile.id}:${c.rule.toolId}`,
+          toolId: c.rule.toolId,
+          displayName: c.displayName,
+          sourceFile: `profile:${profile.name}`,
+          requiredExpression: c.rule.compatibleRange,
+          requiredKind: 'semver-range',
+          explanation: c.summary,
+          suggestedResolution: `Install or update ${c.displayName} to ${c.rule.recommendedVersion}.`,
+        })),
+      checks: report.checks
+        .filter((c) => c.rule.required)
+        .map((c) => ({
+          requirement: {
+            id: `profile:${profile.id}:${c.rule.toolId}`,
+            toolId: c.rule.toolId,
+            displayName: c.displayName,
+            sourceFile: `profile:${profile.name}`,
+            requiredExpression: c.rule.compatibleRange,
+            requiredKind: 'semver-range',
+          },
+          toolStatus: c.toolStatus,
+          installedVersion: c.installedVersion,
+          matchingPath: null,
+          status: c.status === 'unhealthy' ? 'mismatch' : c.status,
+          summary: c.summary,
+          explanation: c.rule.validationRule ?? c.summary,
+          suggestedResolution:
+            c.status === 'satisfied'
+              ? null
+              : `Install or update ${c.displayName} to ${c.rule.recommendedVersion}.`,
+        })),
+      ready: report.ready,
+      warnings: [],
+    };
+
+    const planId = `plan-${crypto.randomUUID()}`;
+    const plan = planGenerator.createPlan(syntheticProjectReport, planId, {
+      ttlMs: deps.planTtlMs,
+    });
+    planStore.set(plan.planId, plan);
+
+    deps.store.insertHistory({
+      id: crypto.randomUUID(),
+      scannedAt: report.checkedAt,
+      kind: 'profile-check',
+      projectPath: `profile:${profile.id}`,
+      projectName: profile.name,
+      ready: report.ready,
+      summary: `${profile.name}: ${report.requiredSatisfied}/${report.requiredTotal} required tools satisfied`,
+      payloadJson: JSON.stringify(report),
+    });
+
+    res.json({report, plan, detections});
+  });
+
+  api.get('/packages/:toolId/availability', async (req: Request, res: Response) => {
+    const toolId = req.params.toolId.trim();
+    const targetVersion =
+      typeof req.query.version === 'string' ? req.query.version.trim() : undefined;
+    if (!deps.actionExecutor.checkPackageAvailability) {
+      res.json({
+        packageId: toolId,
+        available: false,
+        source: 'unsupported-platform',
+        message: 'Package availability check is not implemented by current executor.',
+      });
+      return;
+    }
+    const result = await deps.actionExecutor.checkPackageAvailability(toolId, targetVersion);
+    res.json(result);
+  });
+
   api.post('/plans/tool', (req: Request, res: Response) => {
-    const toolId = (req.body as {toolId?: unknown})?.toolId;
+    const body = req.body as {
+      toolId?: unknown;
+      targetVersion?: unknown;
+      actionKind?: unknown;
+    };
+    const toolId = body?.toolId;
     if (typeof toolId !== 'string' || toolId.trim().length === 0) {
       res.status(400).json({error: 'toolId must be a non-empty string.'});
       return;
@@ -181,11 +361,20 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
       return;
     }
 
+    const targetVersion =
+      typeof body.targetVersion === 'string' ? body.targetVersion.trim() : undefined;
+    const actionKind = body.actionKind === 'update' ? 'update' : 'install';
+
     const planId = `plan-${crypto.randomUUID()}`;
     const plan = planGenerator.createToolInstallPlan(
       def.id,
       planId,
-      `Install ${def.displayName} from workstation inventory`,
+      `${actionKind === 'update' ? 'Update' : 'Install'} ${def.displayName} from workstation inventory`,
+      {
+        targetVersion,
+        actionKind,
+        ttlMs: deps.planTtlMs,
+      },
     );
     planStore.set(plan.planId, plan);
     res.json({plan});
@@ -201,11 +390,39 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
         return;
       }
 
+      if (Date.now() > Date.parse(plan.expiresAt)) {
+        res.status(410).json({error: 'Remediation plan has expired. Generate a fresh plan.'});
+        return;
+      }
+
       const action = plan.actions.find((a) => a.actionId === actionId);
       if (!action) {
         res.status(404).json({error: 'Unknown actionId in plan.'});
         return;
       }
+
+      if (action.command.runner === 'diagnostic') {
+        res.status(400).json({
+          error: 'This action requires manual investigation and cannot auto-install.',
+        });
+        return;
+      }
+
+      const executionKey = `${planId}:${actionId}`;
+      if (runningActions.has(executionKey)) {
+        res.status(409).json({error: 'Action is already running.'});
+        return;
+      }
+      if (consumedActions.has(executionKey)) {
+        res.status(409).json({
+          error: 'Action has already been executed and cannot be replayed. Use retry for a new attempt.',
+        });
+        return;
+      }
+
+      const controller = new AbortController();
+      runningActions.set(executionKey, controller);
+      consumedActions.add(executionKey);
 
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -213,23 +430,65 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
       res.flushHeaders?.();
 
       const writeEvent = (payload: unknown) => {
-        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        }
       };
 
       try {
-        const result = await deps.actionExecutor.executeAndVerify(action, (event) => {
-          writeEvent(event);
-        });
+        const result = await deps.actionExecutor.executeAndVerify(
+          action,
+          (event) => {
+            writeEvent(event);
+          },
+          {signal: controller.signal},
+        );
 
+        cachedScanner.invalidate(action.toolId);
         const idx = lastDetections.findIndex((d) => d.toolId === result.verification.toolId);
         if (idx >= 0) {
           lastDetections[idx] = result.verification;
         }
+
+        const recordedStatus =
+          action.status === 'verified'
+            ? 'verified'
+            : action.status === 'cancelled'
+              ? 'cancelled'
+              : 'failed';
+
+        deps.store.insertInstallation({
+          id: crypto.randomUUID(),
+          executedAt: new Date().toISOString(),
+          planId: plan.planId,
+          actionId: action.actionId,
+          toolId: action.toolId,
+          packageId: action.wingetPackageId,
+          targetVersion: action.targetVersion,
+          status: recordedStatus,
+          summary: action.logs[action.logs.length - 1] ?? recordedStatus,
+          logsJson: JSON.stringify(action.logs),
+        });
+
         res.end();
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Execution failed.';
         action.status = 'failed';
         action.logs.push(message);
+
+        deps.store.insertInstallation({
+          id: crypto.randomUUID(),
+          executedAt: new Date().toISOString(),
+          planId: plan.planId,
+          actionId: action.actionId,
+          toolId: action.toolId,
+          packageId: action.wingetPackageId,
+          targetVersion: action.targetVersion,
+          status: 'failed',
+          summary: message,
+          logsJson: JSON.stringify(action.logs),
+        });
+
         writeEvent({
           type: 'complete',
           actionId: action.actionId,
@@ -238,14 +497,67 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
           status: 'failed',
         });
         res.end();
+      } finally {
+        runningActions.delete(executionKey);
       }
     },
   );
+
+  api.post('/plans/:planId/actions/:actionId/cancel', (req: Request, res: Response) => {
+    const {planId, actionId} = req.params;
+    const executionKey = `${planId}:${actionId}`;
+    const controller = runningActions.get(executionKey);
+    if (!controller) {
+      res.status(404).json({error: 'No running execution found for this action.'});
+      return;
+    }
+    controller.abort();
+    res.json({cancelled: true, planId, actionId});
+  });
+
+  api.post('/plans/:planId/actions/:actionId/retry', (req: Request, res: Response) => {
+    const {planId, actionId} = req.params;
+    const plan = planStore.get(planId);
+    if (!plan) {
+      res.status(404).json({error: 'Unknown planId.'});
+      return;
+    }
+    if (Date.now() > Date.parse(plan.expiresAt)) {
+      res.status(410).json({error: 'Remediation plan has expired. Generate a fresh plan.'});
+      return;
+    }
+
+    const action = plan.actions.find((a) => a.actionId === actionId);
+    if (!action) {
+      res.status(404).json({error: 'Unknown actionId in plan.'});
+      return;
+    }
+
+    if (action.status !== 'failed' && action.status !== 'cancelled') {
+      res.status(409).json({
+        error: `Only failed or cancelled actions can be retried (current status: ${action.status}).`,
+      });
+      return;
+    }
+
+    const retryAction = planGenerator.createRetryAction(
+      action,
+      `${action.actionId}-retry-${crypto.randomUUID().slice(0, 8)}`,
+    );
+    plan.actions.push(retryAction);
+    res.json({planId: plan.planId, action: retryAction, plan});
+  });
 
   api.get('/history', (req: Request, res: Response) => {
     const limitRaw = Number(req.query.limit ?? 25);
     const limit = Number.isFinite(limitRaw) ? limitRaw : 25;
     res.json({entries: deps.store.listHistory(limit)});
+  });
+
+  api.get('/installations', (req: Request, res: Response) => {
+    const limitRaw = Number(req.query.limit ?? 25);
+    const limit = Number.isFinite(limitRaw) ? limitRaw : 25;
+    res.json({entries: deps.store.listInstallations(limit)});
   });
 
   api.get('/export/winget', (_req: Request, res: Response) => {
@@ -262,6 +574,37 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
       filename: 'devdoctor.manifest.json',
       content: JSON.stringify(manifest, null, 2),
       manifest,
+    });
+  });
+
+  api.get('/export/report', (req: Request, res: Response) => {
+    const format = req.query.format === 'markdown' ? 'markdown' : 'json';
+    if (format === 'markdown') {
+      const content = exportMarkdownDiagnosticReport({
+        detections: lastDetections,
+        pathFindings: lastPathFindings,
+        health: lastHealthReport,
+        projectReport: lastProjectReport,
+        profileReport: lastProfileReport,
+      });
+      res.json({
+        filename: 'devdoctor.report.md',
+        content,
+      });
+      return;
+    }
+
+    const report = exportJsonDiagnosticReport({
+      detections: lastDetections,
+      pathFindings: lastPathFindings,
+      health: lastHealthReport,
+      projectReport: lastProjectReport,
+      profileReport: lastProfileReport,
+    });
+    res.json({
+      filename: 'devdoctor.report.json',
+      content: JSON.stringify(report, null, 2),
+      report,
     });
   });
 

@@ -107,7 +107,10 @@ export function satisfiesRange(candidateVersion: string, rangeExpr: string): boo
   const orBranches = trimmed.split('||').map((branch) => branch.trim());
   return orBranches.some((branch) => {
     if (!branch) return false;
-    const tokens = branch.split(/\s+/).filter(Boolean);
+    const tokens = branch
+      .split(/[\s,]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
     return tokens.every((token) => satisfiesSingleComparator(candidate, token));
   });
 }
@@ -123,9 +126,22 @@ function resolveNvmrcAlias(expr: string): string | null {
 }
 
 function satisfiesSingleComparator(candidate: Semver, token: string): boolean {
-  const clean = token.trim().replace(/^=/, '');
+  const clean = token.trim().replace(/^==?/, '');
   if (!clean || clean === '*') {
     return true;
+  }
+
+  // Python compatible release operator ~=X.Y(.Z)
+  if (clean.startsWith('~=')) {
+    const rawBase = clean.slice(2).trim();
+    const parts = rawBase.split('.');
+    const base = parseSemver(rawBase);
+    if (!base) return false;
+    if (compareSemver(candidate, base) < 0) return false;
+    if (parts.length <= 2) {
+      return candidate.major === base.major;
+    }
+    return candidate.major === base.major && candidate.minor === base.minor;
   }
 
   // Handle X-ranges like 20, 20.x, 20.18.x, v22

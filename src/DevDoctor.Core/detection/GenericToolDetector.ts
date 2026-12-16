@@ -10,7 +10,12 @@ import {
 } from '../models/DetectionResult.ts';
 import type {ToolDefinition} from '../models/ToolDefinition.ts';
 import type {IToolDetector} from './IToolDetector.ts';
-import {discoverExecutables} from './PathResolver.ts';
+import {
+  discoverExecutables,
+  inferArchitecture,
+  inferInstallSource,
+  inferVersionManager,
+} from './PathResolver.ts';
 
 const DEFAULT_PROBE_TIMEOUT_MS = 5000;
 
@@ -56,14 +61,29 @@ export class GenericToolDetector implements IToolDetector {
         activePath: null,
         detectionMethod: 'executable-probe',
         warnings,
+        installPaths: [],
+        versionManager: null,
+        installSource: null,
+        architecture: null,
+        runtimeHealth: 'unknown',
+        pathResolution: {
+          onPath: false,
+          resolvedPath: null,
+          shadowedPaths: [],
+        },
       };
     }
 
     const regex = new RegExp(tool.parsePattern, 'm');
     const versions: DetectedVersion[] = [];
+    const installPaths: string[] = [];
+    const pathCandidates = candidates.filter((c) => c.source === 'path');
+    const pathVersions = new Set<string>();
     let failedProbes = 0;
+    let crashedProbes = 0;
     let ignoredStoreStubProbes = 0;
     let firstValidCandidateSeen = false;
+    let firstRealPathProbeFailed = false;
 
     for (const candidate of candidates) {
       const result = await this.processRunner.run({
@@ -83,8 +103,16 @@ export class GenericToolDetector implements IToolDetector {
         continue;
       }
 
+      installPaths.push(candidate.path);
+
       if (result.timedOut || result.exitCode !== 0) {
         failedProbes += 1;
+        if (!result.timedOut && result.exitCode !== 0) {
+          crashedProbes += 1;
+        }
+        if (candidate.source === 'path' && !firstValidCandidateSeen) {
+          firstRealPathProbeFailed = true;
+        }
         const reason = result.timedOut
           ? 'timed out'
           : result.errorMessage || `exited with code ${result.exitCode}`;
@@ -97,6 +125,9 @@ export class GenericToolDetector implements IToolDetector {
 
       if (!parsedVersion) {
         failedProbes += 1;
+        if (candidate.source === 'path' && !firstValidCandidateSeen) {
+          firstRealPathProbeFailed = true;
+        }
         warnings.push(`Could not parse version output from ${candidate.path}.`);
         continue;
       }
@@ -108,13 +139,29 @@ export class GenericToolDetector implements IToolDetector {
         firstValidCandidateSeen = true;
       }
 
+      if (candidate.source === 'path') {
+        pathVersions.add(parsedVersion);
+      }
+
+      const vm = inferVersionManager(candidate.path);
+      const src = inferInstallSource(candidate.path, tool.id, this.env.platform);
+      const arch = inferArchitecture(candidate.path, combinedOutput);
+
       versions.push({
         version: parsedVersion,
         path: candidate.path,
         isActive,
         kind: 'cli',
+        source: candidate.source,
+        ...(vm ? {versionManager: vm} : {}),
+        ...(src !== 'unknown' ? {installSource: src} : {}),
+        ...(arch ? {architecture: arch} : {}),
       });
     }
+
+    const shadowedPaths = pathCandidates
+      .filter((c) => !c.isFirstOnPath)
+      .map((c) => c.path);
 
     if (versions.length === 0 && failedProbes === 0 && ignoredStoreStubProbes > 0) {
       return {
@@ -126,19 +173,40 @@ export class GenericToolDetector implements IToolDetector {
         activePath: null,
         detectionMethod: 'executable-probe',
         warnings,
+        installPaths: [],
+        versionManager: null,
+        installSource: null,
+        architecture: null,
+        runtimeHealth: 'unknown',
+        pathResolution: {
+          onPath: false,
+          resolvedPath: null,
+          shadowedPaths: [],
+        },
       };
     }
 
     if (versions.length === 0 && failedProbes > 0) {
+      const isUnhealthy = crashedProbes > 0 && crashedProbes === failedProbes;
       return {
         toolId: tool.id,
         displayName: tool.displayName,
-        status: DetectionStatus.Unknown,
+        status: isUnhealthy ? DetectionStatus.Unhealthy : DetectionStatus.Unknown,
         versions: [],
         activeVersion: null,
         activePath: null,
         detectionMethod: 'executable-probe',
         warnings,
+        installPaths,
+        versionManager: inferVersionManager(candidates[0].path),
+        installSource: inferInstallSource(candidates[0].path, tool.id, this.env.platform),
+        architecture: inferArchitecture(candidates[0].path),
+        runtimeHealth: isUnhealthy ? 'unhealthy' : 'unknown',
+        pathResolution: {
+          onPath: pathCandidates.length > 0,
+          resolvedPath: pathCandidates[0]?.path ?? null,
+          shadowedPaths,
+        },
       };
     }
 
@@ -152,15 +220,45 @@ export class GenericToolDetector implements IToolDetector {
       );
     }
 
+    const hasPathConflict = pathCandidates.length > 1 && pathVersions.size > 1;
+    if (hasPathConflict) {
+      warnings.push(
+        `Conflicting ${tool.displayName} binaries on PATH: ${pathCandidates.map((c) => c.path).join(' shadows ')}.`,
+      );
+    }
+
+    let status: DetectionStatus = DetectionStatus.Installed;
+    let runtimeHealth: 'healthy' | 'degraded' | 'unhealthy' = 'healthy';
+    if (firstRealPathProbeFailed) {
+      status = DetectionStatus.Unhealthy;
+      runtimeHealth = 'unhealthy';
+    } else if (hasPathConflict) {
+      status = DetectionStatus.Conflict;
+      runtimeHealth = 'degraded';
+    } else if (!activeEntry) {
+      runtimeHealth = 'degraded';
+    }
+
+    const primaryPath = activeEntry?.path ?? versions[0]?.path ?? candidates[0].path;
     return {
       toolId: tool.id,
       displayName: tool.displayName,
-      status: DetectionStatus.Installed,
+      status,
       versions,
       activeVersion: activeEntry?.version ?? null,
       activePath: activeEntry?.path ?? null,
       detectionMethod: 'executable-probe',
       warnings,
+      installPaths,
+      versionManager: inferVersionManager(primaryPath),
+      installSource: inferInstallSource(primaryPath, tool.id, this.env.platform),
+      architecture: activeEntry?.architecture ?? versions[0]?.architecture ?? inferArchitecture(primaryPath),
+      runtimeHealth,
+      pathResolution: {
+        onPath: Boolean(activeEntry),
+        resolvedPath: activeEntry?.path ?? null,
+        shadowedPaths,
+      },
     };
   }
 }

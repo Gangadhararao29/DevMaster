@@ -1,6 +1,9 @@
 import {
   BUILTIN_TOOL_CATALOGUE,
   type DetectionResult,
+  type EnvironmentHealthReport,
+  type PathDiagnosticFinding,
+  type ProfileValidationReport,
   type ProjectAnalysisReport,
 } from '../../DevDoctor.Core/index.ts';
 
@@ -16,6 +19,16 @@ export interface TeamManifest {
     readonly detectedVersion: string | null;
     readonly requiredExpression: string | null;
   }>;
+}
+
+export interface FullDiagnosticReport {
+  readonly schemaVersion: '1.0';
+  readonly generatedAt: string;
+  readonly detections: readonly DetectionResult[];
+  readonly pathFindings: readonly PathDiagnosticFinding[];
+  readonly health: EnvironmentHealthReport | null;
+  readonly projectReport: ProjectAnalysisReport | null;
+  readonly profileReport: ProfileValidationReport | null;
 }
 
 export function exportWinGetConfigurationYaml(
@@ -91,4 +104,96 @@ export function exportTeamManifest(
     projectPath: projectReport?.projectPath ?? null,
     tools,
   };
+}
+
+export function exportJsonDiagnosticReport(input: {
+  detections: readonly DetectionResult[];
+  pathFindings?: readonly PathDiagnosticFinding[];
+  health?: EnvironmentHealthReport | null;
+  projectReport?: ProjectAnalysisReport | null;
+  profileReport?: ProfileValidationReport | null;
+}): FullDiagnosticReport {
+  return {
+    schemaVersion: '1.0',
+    generatedAt: new Date().toISOString(),
+    detections: input.detections,
+    pathFindings: input.pathFindings ?? [],
+    health: input.health ?? null,
+    projectReport: input.projectReport ?? null,
+    profileReport: input.profileReport ?? null,
+  };
+}
+
+export function exportMarkdownDiagnosticReport(input: {
+  detections: readonly DetectionResult[];
+  pathFindings?: readonly PathDiagnosticFinding[];
+  health?: EnvironmentHealthReport | null;
+  projectReport?: ProjectAnalysisReport | null;
+  profileReport?: ProfileValidationReport | null;
+}): string {
+  const lines: string[] = [
+    '# Dev Doctor Environment Report',
+    '',
+    `Generated: ${new Date().toISOString()}`,
+    '',
+    '## Installed Tool Inventory',
+    '',
+    '| Tool | Status | Active Version | Health | Install Source | Active Path |',
+    '| --- | --- | --- | --- | --- | --- |',
+  ];
+
+  for (const det of input.detections) {
+    lines.push(
+      `| ${det.displayName} | ${det.status} | ${det.activeVersion ?? det.versions[0]?.version ?? '—'} | ${det.runtimeHealth ?? 'unknown'} | ${det.installSource ?? '—'} | ${det.activePath ?? '—'} |`,
+    );
+  }
+
+  if (input.health) {
+    lines.push('', `## Operational Health (${input.health.overallStatus.toUpperCase()})`, '');
+    for (const check of input.health.checks) {
+      lines.push(`- **${check.title}** [${check.status}]: ${check.summary}`);
+    }
+  }
+
+  if (input.pathFindings && input.pathFindings.length > 0) {
+    lines.push('', '## PATH Diagnostics', '');
+    for (const f of input.pathFindings) {
+      lines.push(`- [${f.severity.toUpperCase()}] \`${f.code}\`: ${f.message}`);
+    }
+  }
+
+  if (input.projectReport) {
+    lines.push(
+      '',
+      `## Project Doctor: ${input.projectReport.projectName} (${input.projectReport.ready ? 'READY' : 'ACTION REQUIRED'})`,
+      '',
+      `Technologies: ${input.projectReport.technologies.join(', ') || 'None detected'}`,
+      '',
+    );
+    if (input.projectReport.checks.length > 0) {
+      lines.push('| Tool | Source | Required | Installed | Status | Resolution |');
+      lines.push('| --- | --- | --- | --- | --- | --- |');
+      for (const c of input.projectReport.checks) {
+        lines.push(
+          `| ${c.requirement.displayName} | ${c.requirement.sourceFile} | ${c.requirement.requiredExpression} | ${c.installedVersion ?? '—'} | ${c.status} | ${c.suggestedResolution ?? '—'} |`,
+        );
+      }
+    }
+  }
+
+  if (input.profileReport) {
+    lines.push(
+      '',
+      `## Profile Check: ${input.profileReport.profile.name} (${input.profileReport.ready ? 'READY' : 'INCOMPLETE'})`,
+      '',
+    );
+    for (const c of input.profileReport.checks) {
+      lines.push(
+        `- **${c.displayName}** (${c.rule.required ? 'Required' : 'Optional'}): ${c.status} — ${c.summary}`,
+      );
+    }
+  }
+
+  lines.push('');
+  return lines.join('\n');
 }

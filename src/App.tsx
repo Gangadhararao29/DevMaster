@@ -5,16 +5,21 @@ import {
   Layers,
   RefreshCw,
   Stethoscope,
+  Wrench,
 } from 'lucide-react';
 import type {
   DetectionResult,
+  DevelopmentProfile,
+  EnvironmentHealthReport,
   PathDiagnosticFinding,
+  ProfileValidationReport,
   ProjectAnalysisReport,
   RemediationPlan,
   ToolDefinition,
 } from './DevDoctor.Core/index.ts';
 import type {
   ExecutionStreamEvent,
+  InstallationHistoryEntry,
   ScanHistoryEntry,
   VersionFeedSnapshot,
 } from './DevDoctor.Infrastructure/index.ts';
@@ -22,8 +27,9 @@ import {DevDoctorApiClient} from './api/devDoctorClient.ts';
 import {HistoryExportView} from './components/HistoryExportView.tsx';
 import {InventoryView} from './components/InventoryView.tsx';
 import {ProjectCheckView} from './components/ProjectCheckView.tsx';
+import {SetupAssistantView} from './components/SetupAssistantView.tsx';
 
-type ActiveTab = 'inventory' | 'check' | 'history';
+type ActiveTab = 'inventory' | 'check' | 'setup' | 'history';
 
 export default function App() {
   const api = useMemo(() => new DevDoctorApiClient(), []);
@@ -33,27 +39,45 @@ export default function App() {
   const [catalogue, setCatalogue] = useState<ToolDefinition[]>([]);
   const [detections, setDetections] = useState<DetectionResult[]>([]);
   const [pathFindings, setPathFindings] = useState<PathDiagnosticFinding[]>([]);
+  const [health, setHealth] = useState<EnvironmentHealthReport | null>(null);
   const [feeds, setFeeds] = useState<VersionFeedSnapshot | null>(null);
   const [scanLoading, setScanLoading] = useState(true);
   const [scanError, setScanError] = useState<string | null>(null);
 
   const [projectReport, setProjectReport] = useState<ProjectAnalysisReport | null>(null);
-  const [projectPlan, setProjectPlan] = useState<RemediationPlan | null>(null);
+  const [activePlan, setActivePlan] = useState<RemediationPlan | null>(null);
   const [checkLoading, setCheckLoading] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
 
+  const [profiles, setProfiles] = useState<DevelopmentProfile[]>([]);
+  const [profileReport, setProfileReport] = useState<ProfileValidationReport | null>(null);
+
   const [history, setHistory] = useState<ScanHistoryEntry[]>([]);
+  const [installations, setInstallations] = useState<InstallationHistoryEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
     try {
-      const res = await api.getHistory(25);
-      setHistory(res.entries);
+      const [histRes, instRes] = await Promise.all([
+        api.getHistory(25),
+        api.getInstallations(25),
+      ]);
+      setHistory(histRes.entries);
+      setInstallations(instRes.entries);
     } catch {
       // History errors surface silently without blocking primary scan.
     } finally {
       setHistoryLoading(false);
+    }
+  }, [api]);
+
+  const loadProfiles = useCallback(async () => {
+    try {
+      const res = await api.getProfiles();
+      setProfiles(res.profiles);
+    } catch {
+      // Ignore profile load failure on boot
     }
   }, [api]);
 
@@ -62,9 +86,10 @@ export default function App() {
       setScanLoading(true);
       setScanError(null);
       try {
-        const res = await api.runScan(refreshFeeds);
+        const res = await api.runScan(refreshFeeds, true);
         setDetections(res.detections);
         setPathFindings(res.pathFindings);
+        setHealth(res.health ?? null);
         setFeeds(res.feeds);
         void loadHistory();
       } catch (err) {
@@ -80,13 +105,15 @@ export default function App() {
     let active = true;
     const init = async () => {
       try {
-        const [health, cat] = await Promise.all([
+        const [healthRes, cat, profRes] = await Promise.all([
           api.getHealth(),
           api.getCatalogue(),
+          api.getProfiles(),
         ]);
         if (!active) return;
-        setDefaultProjectPath(health.defaultProjectPath ?? '');
+        setDefaultProjectPath(healthRes.defaultProjectPath ?? '');
         setCatalogue(cat.tools);
+        setProfiles(profRes.profiles);
       } catch (err) {
         if (!active) return;
         setScanError(
@@ -109,7 +136,7 @@ export default function App() {
     try {
       const res = await api.checkProject(folderPath);
       setProjectReport(res.report);
-      setProjectPlan(res.plan);
+      setActivePlan(res.plan);
       setDetections(res.detections);
       void loadHistory();
     } catch (err) {
@@ -119,9 +146,29 @@ export default function App() {
     }
   };
 
-  const handleRequestToolPlan = async (toolId: string) => {
-    const res = await api.createToolInstallPlan(toolId);
-    return res.plan;
+  const handlePrepareToolInSetup = async (toolId: string) => {
+    try {
+      const det = detections.find((d) => d.toolId === toolId);
+      const actionKind = det?.status === 'unhealthy' ? 'update' : 'install';
+      const res = await api.createToolInstallPlan(toolId, {actionKind});
+      setActivePlan(res.plan);
+      setActiveTab('setup');
+    } catch (err) {
+      setScanError(err instanceof Error ? err.message : 'Failed to prepare setup plan.');
+    }
+  };
+
+  const handleCheckProfile = async (profileId: string) => {
+    const res = await api.checkProfile(profileId);
+    setProfileReport(res.report);
+    setActivePlan(res.plan);
+    setDetections(res.detections);
+    void loadHistory();
+  };
+
+  const handleSaveProfile = async (profile: DevelopmentProfile) => {
+    await api.saveProfile(profile);
+    await loadProfiles();
   };
 
   const handleExecutePlanAction = async (
@@ -130,6 +177,7 @@ export default function App() {
     onEvent: (event: ExecutionStreamEvent) => void,
   ) => {
     await api.executePlanAction(planId, actionId, onEvent);
+    void loadHistory();
   };
 
   const navItems: ReadonlyArray<{
@@ -137,21 +185,23 @@ export default function App() {
     label: string;
     icon: typeof Layers;
   }> = [
-    {id: 'inventory', label: 'Machine Inventory', icon: Layers},
-    {id: 'check', label: 'Project Check', icon: FolderCheck},
-    {id: 'history', label: 'History & Export', icon: History},
+    {id: 'inventory', label: 'System Overview', icon: Layers},
+    {id: 'check', label: 'Project Doctor', icon: FolderCheck},
+    {id: 'setup', label: 'Setup Assistant', icon: Wrench},
+    {id: 'history', label: 'Reports & History', icon: History},
   ];
 
   const currentTitle =
     activeTab === 'inventory'
-      ? 'Workstation / Machine Inventory'
+      ? 'Workstation / System Overview'
       : activeTab === 'check'
-        ? 'Workstation / Project Check'
-        : 'Workstation / History & Export';
+        ? 'Workstation / Project Doctor'
+        : activeTab === 'setup'
+          ? 'Workstation / Setup Assistant'
+          : 'Workstation / Reports & History';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col lg:flex-row">
-      {/* Left Sidebar Navigation */}
       <aside className="w-full lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 shrink-0 flex flex-col">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-md bg-emerald-600 text-white flex items-center justify-center shrink-0">
@@ -162,7 +212,7 @@ export default function App() {
           </span>
         </div>
 
-        <nav className="p-3 flex lg:flex-col gap-1 overflow-x-auto">
+        <nav className="p-3 flex lg:flex-col gap-1 overflow-x-auto" aria-label="Primary">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -176,6 +226,7 @@ export default function App() {
                     void loadHistory();
                   }
                 }}
+                aria-current={isActive ? 'page' : undefined}
                 className={`flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   isActive
                     ? 'bg-emerald-50 text-emerald-800'
@@ -193,7 +244,6 @@ export default function App() {
         </nav>
       </aside>
 
-      {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="bg-white border-b border-slate-200 px-6 py-3.5 flex items-center justify-between gap-4">
           <div className="text-sm font-medium text-slate-700 truncate">
@@ -206,7 +256,7 @@ export default function App() {
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${scanLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            <span>{scanLoading ? 'Scanning...' : 'Rescan Machine'}</span>
+            <span>{scanLoading ? 'Scanning...' : 'Quick Scan'}</span>
           </button>
         </header>
 
@@ -216,12 +266,12 @@ export default function App() {
               detections={detections}
               catalogue={catalogue}
               pathFindings={pathFindings}
+              health={health}
               feeds={feeds}
               loading={scanLoading}
               error={scanError}
               onRefreshScan={(refreshFeeds) => void runScan(refreshFeeds)}
-              onRequestToolPlan={handleRequestToolPlan}
-              onExecutePlanAction={handleExecutePlanAction}
+              onPrepareToolInSetup={(toolId) => void handlePrepareToolInSetup(toolId)}
             />
           )}
 
@@ -229,20 +279,51 @@ export default function App() {
             <ProjectCheckView
               defaultProjectPath={defaultProjectPath}
               report={projectReport}
-              plan={projectPlan}
+              plan={activePlan}
               checking={checkLoading}
               error={checkError}
               onRunCheck={handleRunProjectCheck}
+              onOpenInSetupAssistant={(plan) => {
+                setActivePlan(plan);
+                setActiveTab('setup');
+              }}
+            />
+          )}
+
+          {activeTab === 'setup' && (
+            <SetupAssistantView
+              catalogue={catalogue}
+              activePlan={activePlan}
+              profiles={profiles}
+              activeProfileReport={profileReport}
+              onSelectPlan={(plan) => setActivePlan(plan)}
+              onRequestToolPlan={(toolId, opts) =>
+                api.createToolInstallPlan(toolId, opts).then((r) => r.plan)
+              }
+              onCheckAvailability={(toolId, ver) =>
+                api.checkPackageAvailability(toolId, ver)
+              }
               onExecutePlanAction={handleExecutePlanAction}
+              onCancelPlanAction={(planId, actionId) =>
+                api.cancelPlanAction(planId, actionId).then(() => undefined)
+              }
+              onRetryPlanAction={(planId, actionId) =>
+                api.retryPlanAction(planId, actionId).then((r) => r.plan)
+              }
+              onCheckProfile={handleCheckProfile}
+              onSaveProfile={handleSaveProfile}
+              onScanAfterExecution={() => void runScan(false)}
             />
           )}
 
           {activeTab === 'history' && (
             <HistoryExportView
               history={history}
+              installations={installations}
               loading={historyLoading}
               onExportWinGet={() => api.exportWinGet()}
               onExportManifest={() => api.exportManifest()}
+              onExportReport={(format) => api.exportReport(format)}
             />
           )}
         </main>

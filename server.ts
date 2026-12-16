@@ -74,6 +74,7 @@ async function startServer() {
       allowHostedRunApp: Boolean(process.env.K_SERVICE || process.env.APP_URL),
     },
     defaultProjectPath: process.cwd(),
+    scanCacheTtlMs: 30_000,
   });
 
   if (!isProd) {

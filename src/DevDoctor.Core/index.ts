@@ -8,6 +8,8 @@ export * from './detection/IToolDetector.ts';
 export * from './detection/NodeToolDetector.ts';
 export * from './detection/PathResolver.ts';
 export * from './detection/ToolScanner.ts';
+export * from './health/EnvironmentHealthService.ts';
 export * from './models/DetectionResult.ts';
 export * from './models/ToolDefinition.ts';
 export * from './planning/PlanGenerator.ts';
+export * from './profiles/DevelopmentProfiles.ts';

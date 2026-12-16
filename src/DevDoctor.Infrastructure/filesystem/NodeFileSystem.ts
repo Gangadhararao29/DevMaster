@@ -1,4 +1,4 @@
-import {readdir, readFile, stat} from 'node:fs/promises';
+import {lstat, readdir, readFile, realpath, stat} from 'node:fs/promises';
 import type {IFileSystem} from '../../DevDoctor.Core/index.ts';
 
 export class NodeFileSystem implements IFileSystem {
@@ -26,6 +26,23 @@ export class NodeFileSystem implements IFileSystem {
       return info.isDirectory();
     } catch {
       return false;
+    }
+  }
+
+  async isSymbolicLink(targetPath: string): Promise<boolean> {
+    try {
+      const info = await lstat(targetPath);
+      return info.isSymbolicLink();
+    } catch {
+      return false;
+    }
+  }
+
+  async realPath(targetPath: string): Promise<string | null> {
+    try {
+      return await realpath(targetPath);
+    } catch {
+      return null;
     }
   }
 

@@ -19,7 +19,10 @@ export interface PathDiagnosticFinding {
     | 'multiple-versions'
     | 'registry-drift'
     | 'store-alias-stub'
-    | 'missing-tool';
+    | 'missing-tool'
+    | 'broken-path-entry'
+    | 'path-conflict'
+    | 'unhealthy-tool';
   readonly toolId: string;
   readonly message: string;
 }
@@ -100,6 +103,83 @@ export function isWindowsStoreAliasStub(
   }
   const lower = filePath.toLowerCase();
   return lower.includes('\\windowsapps\\') && fileSize === 0;
+}
+
+export function inferVersionManager(filePath: string): string | null {
+  const normalized = filePath.replaceAll('\\', '/').toLowerCase();
+  if (normalized.includes('/.nvm/')) return 'nvm';
+  if (normalized.includes('/nvm/')) return 'nvm-windows';
+  if (normalized.includes('/fnm/')) return 'fnm';
+  if (normalized.includes('/volta/')) return 'volta';
+  if (normalized.includes('/usr/local/n/')) return 'n';
+  if (normalized.includes('/.pyenv/')) return 'pyenv';
+  if (normalized.includes('/mise/')) return 'mise';
+  if (normalized.includes('/asdf/')) return 'asdf';
+  return null;
+}
+
+export function inferInstallSource(
+  filePath: string,
+  toolId: string,
+  platform: string,
+): string {
+  const vm = inferVersionManager(filePath);
+  if (vm) {
+    return vm;
+  }
+  const normalized = filePath.replaceAll('\\', '/').toLowerCase();
+  if (toolId === 'angular-cli' || normalized.includes('/appdata/roaming/npm/')) {
+    return 'npm-global';
+  }
+  if (normalized.includes('/winget/packages/') || normalized.includes('/microsoft/winget/')) {
+    return 'winget';
+  }
+  if (normalized.includes('/scoop/')) return 'scoop';
+  if (normalized.includes('/chocolatey/')) return 'chocolatey';
+  if (normalized.includes('/homebrew/') || normalized.startsWith('/opt/homebrew/')) {
+    return 'homebrew';
+  }
+  if (platform === 'win32' && (normalized.includes('/program files') || normalized.includes('/appdata/local/programs'))) {
+    return 'system-installer';
+  }
+  if (platform !== 'win32' && (normalized.startsWith('/usr/bin/') || normalized.startsWith('/usr/local/bin/'))) {
+    return 'system-package';
+  }
+  return 'unknown';
+}
+
+export function inferArchitecture(
+  filePath: string,
+  probeOutput = '',
+): string | null {
+  const archMatch = /\b(x86_64|amd64|arm64|aarch64|x64|x86|win-x64|win-arm64|win-x86|linux-x64|linux-arm64)\b/i.exec(
+    probeOutput,
+  );
+  if (archMatch) {
+    const token = archMatch[1].toLowerCase();
+    if (token === 'x86_64' || token === 'amd64' || token === 'win-x64' || token === 'linux-x64') {
+      return 'x64';
+    }
+    if (token === 'aarch64' || token === 'win-arm64' || token === 'linux-arm64') {
+      return 'arm64';
+    }
+    if (token === 'win-x86') {
+      return 'x86';
+    }
+    return token;
+  }
+
+  const normalized = filePath.replaceAll('\\', '/').toLowerCase();
+  if (normalized.includes('program files (x86)')) {
+    return 'x86';
+  }
+  if (normalized.includes('/arm64/')) {
+    return 'arm64';
+  }
+  if (normalized.includes('/program files/')) {
+    return 'x64';
+  }
+  return null;
 }
 
 export async function discoverExecutables(
@@ -185,6 +265,26 @@ export async function discoverExecutables(
   return {candidates, skippedStubs};
 }
 
+export async function findBrokenPathEntries(
+  env: IEnvironmentProvider,
+  fs: IFileSystem,
+): Promise<string[]> {
+  const broken: string[] = [];
+  const seen = new Set<string>();
+  for (const rawEntry of env.getPathEntries()) {
+    const trimmed = rawEntry.trim();
+    if (!trimmed) continue;
+    const normalized = normalizePathSeparators(trimmed, env.platform);
+    const key = normalizePathKey(normalized, env.platform);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!(await fs.isDirectory(normalized))) {
+      broken.push(normalized);
+    }
+  }
+  return broken;
+}
+
 export function analyzePathDiagnostics(
   results: readonly DetectionResult[],
   env: IEnvironmentProvider,
@@ -228,7 +328,35 @@ export function analyzePathDiagnostics(
       continue;
     }
 
-    if (result.status === DetectionStatus.Installed && !result.activePath) {
+    if (result.status === DetectionStatus.Unhealthy) {
+      findings.push({
+        severity: 'error',
+        code: 'unhealthy-tool',
+        toolId: result.toolId,
+        message:
+          result.warnings[0] ??
+          `${result.displayName} installation is unhealthy and requires repair.`,
+      });
+    }
+
+    if (result.status === DetectionStatus.Conflict) {
+      findings.push({
+        severity: 'warning',
+        code: 'path-conflict',
+        toolId: result.toolId,
+        message:
+          result.warnings.find((w) => w.toLowerCase().includes('conflict') || w.toLowerCase().includes('shadow')) ??
+          `Conflicting ${result.displayName} binaries detected on PATH.`,
+      });
+    }
+
+    if (
+      (result.status === DetectionStatus.Installed ||
+        result.status === DetectionStatus.Unhealthy ||
+        result.status === DetectionStatus.Conflict) &&
+      !result.activePath &&
+      result.versions.length > 0
+    ) {
       const firstFoundDir = result.versions[0]
         ? dirnamePath(result.versions[0].path, env.platform)
         : null;
@@ -260,5 +388,24 @@ export function analyzePathDiagnostics(
     }
   }
 
+  return findings;
+}
+
+export async function analyzeEnvironmentPathDiagnostics(
+  results: readonly DetectionResult[],
+  env: IEnvironmentProvider,
+  fs: IFileSystem,
+  registrySnapshot?: RegistryPathSnapshot,
+): Promise<PathDiagnosticFinding[]> {
+  const findings = analyzePathDiagnostics(results, env, registrySnapshot);
+  const brokenEntries = await findBrokenPathEntries(env, fs);
+  for (const broken of brokenEntries) {
+    findings.push({
+      severity: 'warning',
+      code: 'broken-path-entry',
+      toolId: 'environment',
+      message: `Broken PATH entry does not exist on disk: ${broken}`,
+    });
+  }
   return findings;
 }

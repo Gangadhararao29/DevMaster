@@ -1,11 +1,15 @@
-import {useState} from 'react';
-import {FolderSearch, Play, ShieldCheck} from 'lucide-react';
+import {Fragment, useEffect, useState} from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  FolderSearch,
+  Play,
+  Wrench,
+} from 'lucide-react';
 import type {
-  PlanAction,
   ProjectAnalysisReport,
   RemediationPlan,
 } from '../DevDoctor.Core/index.ts';
-import type {ExecutionStreamEvent} from '../DevDoctor.Infrastructure/index.ts';
 import {StatusIndicator, type SemanticState} from './StatusIndicator.tsx';
 
 interface ProjectCheckViewProps {
@@ -15,11 +19,7 @@ interface ProjectCheckViewProps {
   readonly checking: boolean;
   readonly error: string | null;
   readonly onRunCheck: (folderPath: string) => Promise<void>;
-  readonly onExecutePlanAction: (
-    planId: string,
-    actionId: string,
-    onEvent: (event: ExecutionStreamEvent) => void,
-  ) => Promise<void>;
+  readonly onOpenInSetupAssistant: (plan: RemediationPlan) => void;
 }
 
 export function ProjectCheckView({
@@ -29,14 +29,16 @@ export function ProjectCheckView({
   checking,
   error,
   onRunCheck,
-  onExecutePlanAction,
+  onOpenInSetupAssistant,
 }: ProjectCheckViewProps) {
   const [folderInput, setFolderInput] = useState(defaultProjectPath);
-  const [runningActionId, setRunningActionId] = useState<string | null>(null);
-  const [logsByAction, setLogsByAction] = useState<Record<string, string[]>>({});
-  const [statusByAction, setStatusByAction] = useState<
-    Record<string, PlanAction['status']>
-  >({});
+  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (defaultProjectPath && !folderInput) {
+      setFolderInput(defaultProjectPath);
+    }
+  }, [defaultProjectPath, folderInput]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,40 +46,12 @@ export function ProjectCheckView({
     void onRunCheck(folderInput.trim());
   };
 
-  const handleExecute = async (action: PlanAction) => {
-    if (!plan) return;
-    setRunningActionId(action.actionId);
-    setLogsByAction((prev) => ({...prev, [action.actionId]: []}));
-    setStatusByAction((prev) => ({...prev, [action.actionId]: 'running'}));
-
-    try {
-      await onExecutePlanAction(plan.planId, action.actionId, (event) => {
-        if (event.message) {
-          setLogsByAction((prev) => ({
-            ...prev,
-            [action.actionId]: [...(prev[action.actionId] ?? []), event.message],
-          }));
-        }
-        if (event.status) {
-          setStatusByAction((prev) => ({...prev, [action.actionId]: event.status!}));
-        }
-      });
-      await onRunCheck(folderInput.trim());
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Execution failed.';
-      setLogsByAction((prev) => ({
-        ...prev,
-        [action.actionId]: [...(prev[action.actionId] ?? []), msg],
-      }));
-      setStatusByAction((prev) => ({...prev, [action.actionId]: 'failed'}));
-    } finally {
-      setRunningActionId(null);
-    }
+  const toggleRow = (id: string) => {
+    setExpandedRows((prev) => ({...prev, [id]: !prev[id]}));
   };
 
   return (
     <div className="space-y-6">
-      {/* Folder picker form */}
       <form
         onSubmit={handleSubmit}
         className="bg-white border border-slate-200 rounded-lg p-5 space-y-3"
@@ -85,10 +59,10 @@ export function ProjectCheckView({
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              Project Compatibility Check
+              Project Doctor
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Read-only inspection of global.json, .csproj, package.json, and .nvmrc. Project scripts are never executed.
+              Read-only analysis of .NET, JavaScript/TypeScript, Python, DevOps, and Java manifests. Project scripts are never executed.
             </p>
           </div>
           {defaultProjectPath && folderInput !== defaultProjectPath && (
@@ -129,7 +103,10 @@ export function ProjectCheckView({
       </form>
 
       {error && (
-        <div className="bg-white border border-red-200 rounded-lg p-4 text-sm text-red-700">
+        <div
+          role="alert"
+          className="bg-white border border-red-200 rounded-lg p-4 text-sm text-red-700"
+        >
           {error}
         </div>
       )}
@@ -137,10 +114,10 @@ export function ProjectCheckView({
       {!report && !checking && (
         <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-3">
           <div className="text-sm font-medium text-slate-900">
-            Select a project folder to check tool compatibility
+            Select a project folder to inspect requirements
           </div>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Dev Doctor compares manifest constraints against installed runtimes and prepares server-verified WinGet actions for any missing or mismatched dependencies.
+            Project Doctor detects stack technologies, checks compatibility against installed runtimes, and prepares a safe remediation plan for missing or mismatched tools.
           </p>
           {defaultProjectPath && (
             <button
@@ -159,9 +136,8 @@ export function ProjectCheckView({
 
       {report && (
         <>
-          {/* Summary header */}
           <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
-            <div>
+            <div className="space-y-1">
               <div className="flex items-center gap-3">
                 <h3 className="text-base font-semibold text-slate-900">
                   {report.projectName}
@@ -171,28 +147,61 @@ export function ProjectCheckView({
                   label={report.ready ? 'Ready to Run' : 'Action Required'}
                 />
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 font-mono">
-                <span>{report.projectPath}</span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {report.detectedFiles.length > 0
-                    ? report.detectedFiles.join(' · ')
-                    : 'No manifest files detected'}
+              <div className="text-xs text-slate-600">
+                Technologies:{' '}
+                <span className="font-medium text-slate-900">
+                  {report.technologies.length > 0
+                    ? report.technologies.join(' · ')
+                    : 'None detected'}
                 </span>
               </div>
+              <div className="text-xs text-slate-500 font-mono">
+                {report.projectPath} ·{' '}
+                {report.detectedFiles.length > 0
+                  ? report.detectedFiles.join(', ')
+                  : 'No manifest files detected'}
+              </div>
             </div>
-            <div className="text-xs font-mono tabular-nums text-slate-600">
-              {report.checks.filter((c) => c.status === 'satisfied').length} /{' '}
-              {report.checks.length} checks satisfied
+
+            <div className="flex items-center gap-4">
+              <div className="text-xs font-mono tabular-nums text-slate-600">
+                {report.checks.filter((c) => c.status === 'satisfied').length} /{' '}
+                {report.checks.length} checks satisfied
+              </div>
+              {plan && plan.actions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onOpenInSetupAssistant(plan)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 whitespace-nowrap"
+                >
+                  <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Open Remediation ({plan.actions.length})</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Requirement Table */}
+          {report.warnings.length > 0 && (
+            <div className="bg-white border border-amber-200 rounded-lg p-4 space-y-1">
+              <div className="text-xs font-semibold text-amber-800">
+                Analyzer Warnings
+              </div>
+              {report.warnings.map((w, idx) => (
+                <div key={idx} className="text-xs text-amber-800">
+                  {w}
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-200">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">
-                Requirement Matrix
+                Requirement Comparison Matrix
               </h3>
+              <span className="text-xs text-slate-500">
+                Click a row to expand explanation and resolution
+              </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -203,119 +212,87 @@ export function ProjectCheckView({
                     <th className="py-2.5 px-4">Required</th>
                     <th className="py-2.5 px-4">Installed</th>
                     <th className="py-2.5 px-4">Status</th>
-                    <th className="py-2.5 px-4">Details</th>
+                    <th className="py-2.5 px-4">Summary</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-sm">
                   {report.checks.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-8 px-4 text-center text-slate-500">
-                        No version requirements declared in global.json, .csproj, package.json, or .nvmrc.
+                        No version requirements declared in supported manifest files.
                       </td>
                     </tr>
                   ) : (
-                    report.checks.map((row) => (
-                      <tr key={row.requirement.id} className="h-11 hover:bg-slate-50/70">
-                        <td className="py-2.5 px-4 font-medium text-slate-900">
-                          {row.requirement.displayName}
-                        </td>
-                        <td className="py-2.5 px-4 font-mono text-xs text-slate-600">
-                          {row.requirement.sourceFile}
-                        </td>
-                        <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-800">
-                          {row.requirement.requiredExpression}
-                        </td>
-                        <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-800">
-                          {row.installedVersion ?? '—'}
-                        </td>
-                        <td className="py-2.5 px-4">
-                          <StatusIndicator state={row.status as SemanticState} />
-                        </td>
-                        <td className="py-2.5 px-4 text-xs text-slate-600">
-                          {row.summary}
-                        </td>
-                      </tr>
-                    ))
+                    report.checks.map((row) => {
+                      const isExpanded = Boolean(expandedRows[row.requirement.id]);
+                      return (
+                        <Fragment key={row.requirement.id}>
+                          <tr className="h-11 hover:bg-slate-50/70">
+                            <td className="py-2.5 px-4 font-medium text-slate-900">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleRow(row.requirement.id)}
+                                  aria-expanded={isExpanded}
+                                  aria-label={`Explain requirement for ${row.requirement.displayName}`}
+                                  className="p-0.5 text-slate-400 hover:text-slate-700"
+                                >
+                                  {isExpanded ? (
+                                    <ChevronDown className="w-4 h-4" />
+                                  ) : (
+                                    <ChevronRight className="w-4 h-4" />
+                                  )}
+                                </button>
+                                <span>{row.requirement.displayName}</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-4 font-mono text-xs text-slate-600">
+                              {row.requirement.sourceFile}
+                            </td>
+                            <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-800">
+                              {row.requirement.requiredExpression}
+                            </td>
+                            <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-800">
+                              {row.installedVersion ?? '—'}
+                            </td>
+                            <td className="py-2.5 px-4">
+                              <StatusIndicator state={row.status as SemanticState} />
+                            </td>
+                            <td className="py-2.5 px-4 text-xs text-slate-600">
+                              {row.summary}
+                            </td>
+                          </tr>
+                          {isExpanded && (
+                            <tr className="bg-slate-50/70">
+                              <td colSpan={6} className="px-11 py-3 text-xs space-y-1.5">
+                                <div className="text-slate-700">
+                                  <strong className="text-slate-900">Explanation:</strong>{' '}
+                                  {row.explanation}
+                                </div>
+                                {row.matchingPath && (
+                                  <div className="text-slate-600 font-mono">
+                                    Matched Path: {row.matchingPath}
+                                  </div>
+                                )}
+                                {row.suggestedResolution && (
+                                  <div className="text-emerald-800">
+                                    <strong className="text-emerald-900">
+                                      Suggested Resolution:
+                                    </strong>{' '}
+                                    {row.suggestedResolution}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
           </div>
-
-          {/* Remediation Plan */}
-          {plan && plan.actions.length > 0 && (
-            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    Proposed Remediation Plan
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Each action requires individual approval. Commands are built strictly from the built-in catalogue.
-                  </p>
-                </div>
-                <span className="text-xs font-mono text-slate-500">{plan.planId}</span>
-              </div>
-
-              <div className="divide-y divide-slate-200">
-                {plan.actions.map((action) => {
-                  const effectiveStatus =
-                    statusByAction[action.actionId] ?? action.status;
-                  const logs = logsByAction[action.actionId] ?? action.logs;
-
-                  return (
-                    <div key={action.actionId} className="p-4 space-y-3">
-                      <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div>
-                          <div className="flex items-center gap-3">
-                            <span className="text-sm font-semibold text-slate-900">
-                              {action.displayName}
-                            </span>
-                            <StatusIndicator state={effectiveStatus as SemanticState} />
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                            <span>Package: <strong className="font-mono text-slate-800">{action.wingetPackageId}</strong></span>
-                            <span aria-hidden="true">·</span>
-                            <span>{action.targetDescription}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{action.reason}</span>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleExecute(action)}
-                          disabled={
-                            runningActionId !== null || effectiveStatus === 'verified'
-                          }
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap"
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>
-                            {runningActionId === action.actionId
-                              ? 'Running...'
-                              : effectiveStatus === 'verified'
-                                ? 'Verified'
-                                : 'Approve & Run'}
-                          </span>
-                        </button>
-                      </div>
-
-                      <div className="bg-slate-50 border border-slate-200 rounded-md px-3 py-2 font-mono text-xs text-slate-800 overflow-x-auto">
-                        {action.command.executable} {action.command.args.join(' ')}
-                      </div>
-
-                      {logs.length > 0 && (
-                        <pre className="bg-slate-900 text-slate-100 rounded-md p-3 font-mono text-xs max-h-48 overflow-y-auto whitespace-pre-wrap">
-                          {logs.join('\n')}
-                        </pre>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </>
       )}
     </div>
