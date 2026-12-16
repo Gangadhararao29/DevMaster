@@ -40,6 +40,11 @@ async function startServer() {
       const parsed = new URL(process.env.APP_URL);
       allowedHosts.add(parsed.host.toLowerCase());
       allowedOrigins.add(parsed.origin.toLowerCase());
+      if (parsed.hostname.startsWith('ais-dev-')) {
+        const preHost = parsed.host.toLowerCase().replace(/^ais-dev-/, 'ais-pre-');
+        allowedHosts.add(preHost);
+        allowedOrigins.add(`${parsed.protocol}//${preHost}`);
+      }
     } catch {
       // Ignore malformed APP_URL
     }
@@ -66,6 +71,7 @@ async function startServer() {
       allowedHosts,
       allowedOrigins,
       allowDynamicLoopbackPort: true,
+      allowHostedRunApp: Boolean(process.env.K_SERVICE || process.env.APP_URL),
     },
     defaultProjectPath: process.cwd(),
   });

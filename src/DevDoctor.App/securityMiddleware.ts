@@ -6,6 +6,7 @@ export interface SecurityPolicy {
   readonly allowedHosts: ReadonlySet<string>;
   readonly allowedOrigins: ReadonlySet<string>;
   readonly allowDynamicLoopbackPort?: boolean;
+  readonly allowHostedRunApp?: boolean;
 }
 
 export function timingSafeTokenEquals(expected: string, actual: string): boolean {
@@ -28,8 +29,11 @@ export function isAllowedHost(
   if (policy.allowedHosts.has(normalized)) {
     return true;
   }
-  if (policy.allowDynamicLoopbackPort) {
-    return /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(normalized);
+  if (policy.allowDynamicLoopbackPort && /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(normalized)) {
+    return true;
+  }
+  if (policy.allowHostedRunApp && /^[a-z0-9-]+\.(?:[a-z0-9-]+\.)*run\.app(:\d+)?$/.test(normalized)) {
+    return true;
   }
   return false;
 }
@@ -45,8 +49,11 @@ export function isAllowedOrigin(
   if (policy.allowedOrigins.has(normalized)) {
     return true;
   }
-  if (policy.allowDynamicLoopbackPort) {
-    return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(normalized);
+  if (policy.allowDynamicLoopbackPort && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(normalized)) {
+    return true;
+  }
+  if (policy.allowHostedRunApp && /^https:\/\/[a-z0-9-]+\.(?:[a-z0-9-]+\.)*run\.app(:\d+)?$/.test(normalized)) {
+    return true;
   }
   return false;
 }
