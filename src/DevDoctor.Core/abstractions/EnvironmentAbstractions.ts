@@ -1,6 +1,7 @@
 export interface ProcessRunRequest {
   readonly executable: string;
   readonly args: readonly string[];
+  readonly cwd?: string;
   readonly timeoutMs?: number;
 }
 

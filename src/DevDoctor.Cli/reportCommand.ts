@@ -6,14 +6,18 @@ import {
   ToolScanner,
   analyzeEnvironmentPathDiagnostics,
   evaluateProfile,
+  type DependencyAnalysisReport,
   type ProfileValidationReport,
   type ProjectAnalysisReport,
 } from '../DevDoctor.Core/index.ts';
 import {
   NodeEnvironmentProvider,
   NodeFileSystem,
+  PackageMetadataService,
   ProcessRunner,
+  ProjectDependencyAnalyzer,
   RefreshedEnvironmentProvider,
+  SecurityAuditService,
   SqliteStore,
   WindowsRegistryReader,
   exportJsonDiagnosticReport,
@@ -31,6 +35,8 @@ export async function runReportExport(options: {
   outFile?: string;
   projectFolder?: string;
   profileSelector?: string;
+  includeDeps?: boolean;
+  offline?: boolean;
   dbPath?: string;
 }): Promise<number> {
   const format = options.format ?? 'json';
@@ -56,6 +62,7 @@ export async function runReportExport(options: {
   const health = await healthService.evaluate(detections, pathFindings, registrySnapshot);
 
   let projectReport: ProjectAnalysisReport | null = null;
+  let dependencyReport: DependencyAnalysisReport | null = null;
   if (options.projectFolder) {
     const resolvedProject = path.resolve(options.projectFolder);
     if (!(await fs.isDirectory(resolvedProject))) {
@@ -64,6 +71,23 @@ export async function runReportExport(options: {
     }
     const analyzer = new ProjectAnalyzer(fs, env.platform);
     projectReport = await analyzer.analyze(resolvedProject, detections);
+
+    if (options.includeDeps) {
+      const store = new SqliteStore(options.dbPath ?? getDefaultDbPath());
+      try {
+        const depAnalyzer = new ProjectDependencyAnalyzer(
+          fs,
+          env.platform,
+          new PackageMetadataService(store),
+          new SecurityAuditService(undefined, {store, processRunner}),
+        );
+        dependencyReport = await depAnalyzer.analyze(resolvedProject, {
+          offline: options.offline,
+        });
+      } finally {
+        store.close();
+      }
+    }
   }
 
   let profileReport: ProfileValidationReport | null = null;
@@ -92,6 +116,7 @@ export async function runReportExport(options: {
       pathFindings,
       health,
       projectReport,
+      dependencyReport,
       profileReport,
     });
   } else if (format === 'winget') {
@@ -105,6 +130,7 @@ export async function runReportExport(options: {
         pathFindings,
         health,
         projectReport,
+        dependencyReport,
         profileReport,
       }),
       null,

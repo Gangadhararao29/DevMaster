@@ -1,3 +1,6 @@
+export * from './dependencies/PackageMetadataService.ts';
+export * from './dependencies/ProjectDependencyAnalyzer.ts';
+export * from './dependencies/SecurityAuditService.ts';
 export * from './environment/NodeEnvironmentProvider.ts';
 export * from './export/ManifestExporter.ts';
 export * from './feeds/VersionFeedService.ts';

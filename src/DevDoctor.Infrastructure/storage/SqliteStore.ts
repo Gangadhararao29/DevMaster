@@ -75,6 +75,13 @@ export class SqliteStore {
         payload_json TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS package_metadata_cache (
+        cache_key TEXT PRIMARY KEY,
+        ecosystem TEXT NOT NULL,
+        package_name TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        fetched_at TEXT NOT NULL
+      );
     `);
   }
 
@@ -245,6 +252,46 @@ export class SqliteStore {
       payloadJson: r.payload_json,
       updatedAt: r.updated_at,
     }));
+  }
+
+  savePackageMetadataCache(
+    cacheKey: string,
+    ecosystem: string,
+    packageName: string,
+    payloadJson: string,
+    fetchedAt: string,
+  ): void {
+    const stmt = this.db.prepare(`
+      INSERT INTO package_metadata_cache (cache_key, ecosystem, package_name, payload_json, fetched_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(cache_key) DO UPDATE SET
+        payload_json = excluded.payload_json,
+        fetched_at = excluded.fetched_at
+    `);
+    stmt.run(cacheKey, ecosystem, packageName, payloadJson, fetchedAt);
+  }
+
+  getPackageMetadataCache(
+    cacheKey: string,
+  ): {cacheKey: string; ecosystem: string; packageName: string; payloadJson: string; fetchedAt: string} | null {
+    const stmt = this.db.prepare(`
+      SELECT cache_key, ecosystem, package_name, payload_json, fetched_at
+      FROM package_metadata_cache
+      WHERE cache_key = ?
+    `);
+    const row = stmt.get(cacheKey) as
+      | {cache_key: string; ecosystem: string; package_name: string; payload_json: string; fetched_at: string}
+      | undefined;
+    if (!row) {
+      return null;
+    }
+    return {
+      cacheKey: row.cache_key,
+      ecosystem: row.ecosystem,
+      packageName: row.package_name,
+      payloadJson: row.payload_json,
+      fetchedAt: row.fetched_at,
+    };
   }
 
   close(): void {

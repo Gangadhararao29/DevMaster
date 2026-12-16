@@ -1,5 +1,6 @@
 import {
   BUILTIN_TOOL_CATALOGUE,
+  type DependencyAnalysisReport,
   type DetectionResult,
   type EnvironmentHealthReport,
   type PathDiagnosticFinding,
@@ -28,6 +29,7 @@ export interface FullDiagnosticReport {
   readonly pathFindings: readonly PathDiagnosticFinding[];
   readonly health: EnvironmentHealthReport | null;
   readonly projectReport: ProjectAnalysisReport | null;
+  readonly dependencyReport: DependencyAnalysisReport | null;
   readonly profileReport: ProfileValidationReport | null;
 }
 
@@ -111,6 +113,7 @@ export function exportJsonDiagnosticReport(input: {
   pathFindings?: readonly PathDiagnosticFinding[];
   health?: EnvironmentHealthReport | null;
   projectReport?: ProjectAnalysisReport | null;
+  dependencyReport?: DependencyAnalysisReport | null;
   profileReport?: ProfileValidationReport | null;
 }): FullDiagnosticReport {
   return {
@@ -120,6 +123,7 @@ export function exportJsonDiagnosticReport(input: {
     pathFindings: input.pathFindings ?? [],
     health: input.health ?? null,
     projectReport: input.projectReport ?? null,
+    dependencyReport: input.dependencyReport ?? null,
     profileReport: input.profileReport ?? null,
   };
 }
@@ -129,6 +133,7 @@ export function exportMarkdownDiagnosticReport(input: {
   pathFindings?: readonly PathDiagnosticFinding[];
   health?: EnvironmentHealthReport | null;
   projectReport?: ProjectAnalysisReport | null;
+  dependencyReport?: DependencyAnalysisReport | null;
   profileReport?: ProfileValidationReport | null;
 }): string {
   const lines: string[] = [
@@ -177,6 +182,26 @@ export function exportMarkdownDiagnosticReport(input: {
         lines.push(
           `| ${c.requirement.displayName} | ${c.requirement.sourceFile} | ${c.requirement.requiredExpression} | ${c.installedVersion ?? '—'} | ${c.status} | ${c.suggestedResolution ?? '—'} |`,
         );
+      }
+    }
+  }
+
+  if (input.dependencyReport) {
+    const dep = input.dependencyReport;
+    lines.push(
+      '',
+      `## Project Dependencies & Security Audit: ${dep.projectName}`,
+      '',
+      `- Total Dependencies: ${dep.summary.total} (${dep.summary.direct} direct, ${dep.summary.transitive} transitive)`,
+      `- Outdated: ${dep.summary.outdated} (${dep.summary.majorUpdates} major, ${dep.summary.minorUpdates} minor, ${dep.summary.patchUpdates} patch)`,
+      `- Deprecated: ${dep.summary.deprecated}`,
+      `- Security Audit Status: ${dep.auditStatus} — ${dep.auditSummary}`,
+      '',
+    );
+    if (dep.recommendations.length > 0) {
+      lines.push('### Dependency Recommendations', '');
+      for (const rec of dep.recommendations) {
+        lines.push(`- **${rec.packageName}** [${rec.category}]: ${rec.explanation} — \`${rec.command}\``);
       }
     }
   }

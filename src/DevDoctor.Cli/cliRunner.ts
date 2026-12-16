@@ -1,5 +1,5 @@
 import {startLocalDesktopServer} from '../DevDoctor.App/localServer.ts';
-import {runCheck} from './checkCommand.ts';
+import {runCheck, runDependencyCheck} from './checkCommand.ts';
 import {runProfileCheck, runProfileList} from './profileCommand.ts';
 import {runReportExport, type ReportExportFormat} from './reportCommand.ts';
 import {runScan} from './scanCommand.ts';
@@ -25,13 +25,15 @@ export function formatCliHelp(): string {
     'Usage:',
     '  devdoctor scan [--json] [--offline] [--strict]',
     '      Scan installed SDKs, tools, PATH health, and release feeds',
-    '  devdoctor check <folder> [--json]',
-    '      Check machine against project manifests (.NET, JS/TS, Python, DevOps, Java)',
+    '  devdoctor check <folder> [--json] [--deps] [--offline]',
+    '      Check machine against project manifests (and dependencies with --deps)',
+    '  devdoctor deps <folder> [--json] [--offline]',
+    '      Analyze project package manifests, lockfiles, compatibility, and advisories',
     '  devdoctor profile list [--json]',
     '      List built-in and saved development profiles',
     '  devdoctor profile check <id-or-name> [--json] [--offline]',
     '      Validate machine tools against a development profile',
-    '  devdoctor report export [--format json|markdown|winget|manifest] [--out <file>] [--project <folder>] [--profile <id>]',
+    '  devdoctor report export [--format json|markdown|winget|manifest] [--out <file>] [--project <folder>] [--deps] [--profile <id>]',
     '      Export diagnostic reports, WinGet DSC YAML, or team manifests',
     '  devdoctor serve [--port <port>]',
     '      Start local workbench bound to 127.0.0.1 (ephemeral port by default)',
@@ -44,6 +46,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
   const jsonFlag = args.includes('--json');
   const offlineFlag = args.includes('--offline');
   const strictFlag = args.includes('--strict');
+  const depsFlag = args.includes('--deps');
 
   if (command === '--help' || command === '-h' || command === 'help') {
     process.stdout.write(`${formatCliHelp()}\n`);
@@ -59,7 +62,17 @@ export async function runCli(argv: readonly string[]): Promise<number> {
 
   if (command === 'check') {
     const target = args.find((a, idx) => idx > 0 && !a.startsWith('-')) ?? '.';
-    return runCheck(target, jsonFlag);
+    return runCheck(target, jsonFlag, {
+      includeDeps: depsFlag,
+      offline: offlineFlag,
+    });
+  }
+
+  if (command === 'deps') {
+    const target = args.find((a, idx) => idx > 0 && !a.startsWith('-')) ?? '.';
+    return runDependencyCheck(target, jsonFlag, {
+      offline: offlineFlag,
+    });
   }
 
   if (command === 'profile') {
@@ -98,6 +111,8 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       outFile: readOptionValue(args, '--out'),
       projectFolder: readOptionValue(args, '--project'),
       profileSelector: readOptionValue(args, '--profile'),
+      includeDeps: depsFlag,
+      offline: offlineFlag,
     });
   }
 

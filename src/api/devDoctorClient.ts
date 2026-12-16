@@ -1,4 +1,7 @@
 import type {
+  DependencyAnalysisReport,
+  DependencyExecutionPlan,
+  DependencyExecutionStreamEvent,
   DetectionResult,
   DevelopmentProfile,
   EnvironmentHealthReport,
@@ -99,6 +102,20 @@ export class DevDoctorApiClient {
     });
   }
 
+  analyzeDependencies(
+    folderPath: string,
+    options?: {offline?: boolean; refreshMetadata?: boolean},
+  ): Promise<{report: DependencyAnalysisReport; executionPlan: DependencyExecutionPlan}> {
+    return this.requestJson('/api/dependencies/analyze', {
+      method: 'POST',
+      body: JSON.stringify({
+        folderPath,
+        offline: options?.offline ?? false,
+        refreshMetadata: options?.refreshMetadata ?? false,
+      }),
+    });
+  }
+
   getProfiles(): Promise<{profiles: DevelopmentProfile[]}> {
     return this.requestJson('/api/profiles');
   }
@@ -179,6 +196,57 @@ export class DevDoctorApiClient {
         const jsonStr = line.slice('data: '.length).trim();
         if (!jsonStr) continue;
         onEvent(JSON.parse(jsonStr) as ExecutionStreamEvent);
+      }
+    }
+  }
+
+  async executeDependencyAction(
+    planId: string,
+    actionId: string,
+    onEvent: (event: DependencyExecutionStreamEvent) => void,
+  ): Promise<void> {
+    const headers = new Headers();
+    if (this.token) {
+      headers.set('Authorization', `Bearer ${this.token}`);
+    }
+    headers.set('Content-Type', 'application/json');
+
+    const response = await fetch(
+      `/api/dependencies/plans/${encodeURIComponent(planId)}/actions/${encodeURIComponent(actionId)}/execute`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({userApproved: true}),
+      },
+    );
+
+    if (!response.ok || !response.body) {
+      const errData = (await response.json().catch(() => ({}))) as {error?: string};
+      throw new Error(errData.error ?? `Dependency update failed (${response.status})`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) {
+        break;
+      }
+      buffer += decoder.decode(value, {stream: true});
+
+      const chunks = buffer.split('\n\n');
+      buffer = chunks.pop() ?? '';
+
+      for (const chunk of chunks) {
+        const line = chunk
+          .split('\n')
+          .find((l) => l.startsWith('data: '));
+        if (!line) continue;
+        const jsonStr = line.slice('data: '.length).trim();
+        if (!jsonStr) continue;
+        onEvent(JSON.parse(jsonStr) as DependencyExecutionStreamEvent);
       }
     }
   }

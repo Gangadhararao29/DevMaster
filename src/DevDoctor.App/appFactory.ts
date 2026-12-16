@@ -9,8 +9,11 @@ import {
   ProjectAnalyzer,
   ToolScanner,
   analyzeEnvironmentPathDiagnostics,
+  buildDependencyExecutionPlan,
   evaluateProfile,
   parseDevelopmentProfile,
+  type DependencyAnalysisReport,
+  type DependencyExecutionPlan,
   type DetectionResult,
   type DevelopmentProfile,
   type EnvironmentHealthReport,
@@ -24,7 +27,10 @@ import {
   type RemediationPlan,
 } from '../DevDoctor.Core/index.ts';
 import {
+  PackageMetadataService,
+  ProjectDependencyAnalyzer,
   RefreshedEnvironmentProvider,
+  SecurityAuditService,
   exportJsonDiagnosticReport,
   exportMarkdownDiagnosticReport,
   exportTeamManifest,
@@ -47,6 +53,8 @@ export interface DevDoctorAppDependencies {
   readonly actionExecutor: IActionExecutor;
   readonly store: SqliteStore;
   readonly feedService: VersionFeedService;
+  readonly packageMetadataService?: PackageMetadataService;
+  readonly securityAuditService?: SecurityAuditService;
   readonly securityPolicy: SecurityPolicy;
   readonly defaultProjectPath?: string;
   readonly planTtlMs?: number;
@@ -63,8 +71,11 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
   api.use(createBearerAuthMiddleware(deps.securityPolicy.sessionToken));
 
   const planStore = new Map<string, RemediationPlan>();
+  const dependencyPlanStore = new Map<string, DependencyExecutionPlan>();
   const runningActions = new Map<string, AbortController>();
+  const runningDepActions = new Set<string>();
   const consumedActions = new Set<string>();
+  const consumedDepActions = new Set<string>();
   const planGenerator = new PlanGenerator();
 
   // Persistent scanner instance for safe TTL caching on Windows/Linux
@@ -76,6 +87,7 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
   let lastPathFindings: PathDiagnosticFinding[] = [];
   let lastHealthReport: EnvironmentHealthReport | null = null;
   let lastProjectReport: ProjectAnalysisReport | null = null;
+  let lastDependencyReport: DependencyAnalysisReport | null = null;
   let lastProfileReport: ProfileValidationReport | null = null;
 
   const getAllProfiles = (): DevelopmentProfile[] => {
@@ -228,6 +240,272 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
       detections,
     });
   });
+
+  const runDependencyAnalysis = async (
+    resolvedFolder: string,
+    options: {offline?: boolean; refreshMetadata?: boolean},
+  ) => {
+    const metadataService =
+      deps.packageMetadataService ?? new PackageMetadataService(deps.store);
+    const auditService =
+      deps.securityAuditService ??
+      new SecurityAuditService(undefined, {
+        store: deps.store,
+        processRunner: deps.processRunner,
+      });
+    const depAnalyzer = new ProjectDependencyAnalyzer(
+      deps.fs,
+      deps.env.platform,
+      metadataService,
+      auditService,
+    );
+
+    const dependencyReport = await depAnalyzer.analyze(resolvedFolder, {
+      offline: options.offline,
+      forceRefresh: options.refreshMetadata,
+    });
+    lastDependencyReport = dependencyReport;
+
+    const executionPlan = buildDependencyExecutionPlan({
+      planId: `dep-plan-${crypto.randomUUID()}`,
+      projectPath: dependencyReport.projectPath,
+      recommendations: dependencyReport.recommendations,
+      dependencies: dependencyReport.dependencies,
+      ttlMs: deps.planTtlMs,
+    });
+    dependencyPlanStore.set(executionPlan.planId, executionPlan);
+    return {report: dependencyReport, executionPlan};
+  };
+
+  api.post('/dependencies/analyze', async (req: Request, res: Response) => {
+    const body = req.body as {
+      folderPath?: unknown;
+      offline?: unknown;
+      refreshMetadata?: unknown;
+    };
+    const rawFolder = body?.folderPath;
+    if (typeof rawFolder !== 'string' || rawFolder.trim().length === 0) {
+      res.status(400).json({error: 'folderPath must be a non-empty string.'});
+      return;
+    }
+
+    const resolvedFolder =
+      deps.env.platform === 'win32'
+        ? rawFolder.trim()
+        : path.resolve(rawFolder.trim());
+
+    if (!(await deps.fs.isDirectory(resolvedFolder))) {
+      res.status(404).json({error: `Folder not found: ${resolvedFolder}`});
+      return;
+    }
+
+    const result = await runDependencyAnalysis(resolvedFolder, {
+      offline: body?.offline === true,
+      refreshMetadata: body?.refreshMetadata === true,
+    });
+
+    res.json(result);
+  });
+
+  api.post(
+    '/dependencies/plans/:planId/actions/:actionId/execute',
+    async (req: Request, res: Response) => {
+      const {planId, actionId} = req.params;
+      const body = req.body as {userApproved?: unknown} | undefined;
+      if (body?.userApproved !== true) {
+        res.status(400).json({
+          error: 'Explicit userApproved: true confirmation is required before modifying project dependencies.',
+        });
+        return;
+      }
+
+      const plan = dependencyPlanStore.get(planId);
+      if (!plan) {
+        res.status(404).json({
+          error: 'Unknown dependency planId. Only server-generated dependency plans can execute.',
+        });
+        return;
+      }
+
+      if (Date.now() > Date.parse(plan.expiresAt)) {
+        res.status(410).json({
+          error: 'Dependency execution plan has expired. Re-run Project Doctor first.',
+        });
+        return;
+      }
+
+      const action = plan.actions.find(
+        (a) => a.actionId === actionId || a.recommendationId === actionId,
+      );
+      if (!action) {
+        res.status(404).json({error: 'Unknown dependency actionId in plan.'});
+        return;
+      }
+
+      if (!action.canAutoExecute || !action.executable) {
+        res.status(400).json({
+          error: action.reasonUnavailable ?? 'Action requires manual resolution.',
+        });
+        return;
+      }
+
+      const execKey = `${planId}:${action.actionId}`;
+      if (runningDepActions.has(execKey)) {
+        res.status(409).json({error: 'Dependency update is already running.'});
+        return;
+      }
+      if (consumedDepActions.has(execKey)) {
+        res.status(409).json({
+          error: 'Dependency update has already been executed. Re-run Project Doctor to verify or start a fresh plan.',
+        });
+        return;
+      }
+
+      runningDepActions.add(execKey);
+      consumedDepActions.add(execKey);
+      action.status = 'running';
+
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders?.();
+
+      const writeEvent = (payload: unknown) => {
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        }
+      };
+
+      try {
+        writeEvent({
+          type: 'progress',
+          actionId: action.actionId,
+          recommendationId: action.recommendationId,
+          packageName: action.packageName,
+          status: 'running',
+          message: `Executing ${action.displayCommand} in ${action.workingDirectory}...`,
+        });
+
+        const procRes = await deps.processRunner.run({
+          executable: action.executable,
+          args: action.args,
+          cwd: action.workingDirectory,
+          timeoutMs: 120_000,
+        });
+
+        const outputLines = [procRes.stdout, procRes.stderr]
+          .filter(Boolean)
+          .join('\n')
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .slice(-40);
+
+        for (const line of outputLines) {
+          action.logs.push(line);
+          writeEvent({
+            type: 'log',
+            actionId: action.actionId,
+            recommendationId: action.recommendationId,
+            packageName: action.packageName,
+            message: line,
+          });
+        }
+
+        if (procRes.timedOut || procRes.exitCode !== 0) {
+          const errMsg =
+            procRes.errorMessage ||
+            procRes.stderr.trim() ||
+            `Package manager exited with code ${procRes.exitCode ?? 'unknown'}.`;
+          action.status = 'failed';
+          action.logs.push(errMsg);
+
+          deps.store.insertInstallation({
+            id: crypto.randomUUID(),
+            executedAt: new Date().toISOString(),
+            planId: plan.planId,
+            actionId: action.actionId,
+            toolId: action.packageManager,
+            packageId: action.packageName,
+            targetVersion: action.targetVersion ?? 'lockfile',
+            status: 'failed',
+            summary: errMsg,
+            logsJson: JSON.stringify(action.logs),
+          });
+
+          writeEvent({
+            type: 'complete',
+            actionId: action.actionId,
+            recommendationId: action.recommendationId,
+            packageName: action.packageName,
+            status: 'failed',
+            message: errMsg,
+          });
+          res.end();
+          return;
+        }
+
+        action.status = 'verifying';
+        writeEvent({
+          type: 'verifying',
+          actionId: action.actionId,
+          recommendationId: action.recommendationId,
+          packageName: action.packageName,
+          status: 'verifying',
+          message: 'Re-analyzing project manifests, lockfiles, and security advisories...',
+        });
+
+        const refreshed = await runDependencyAnalysis(action.workingDirectory, {
+          offline: false,
+          refreshMetadata: false,
+        });
+
+        action.status = 'verified';
+        const verifiedMsg = `Applied ${action.displayCommand} and re-verified project dependencies.`;
+        action.logs.push(verifiedMsg);
+
+        deps.store.insertInstallation({
+          id: crypto.randomUUID(),
+          executedAt: new Date().toISOString(),
+          planId: plan.planId,
+          actionId: action.actionId,
+          toolId: action.packageManager,
+          packageId: action.packageName,
+          targetVersion: action.targetVersion ?? 'lockfile',
+          status: 'verified',
+          summary: verifiedMsg,
+          logsJson: JSON.stringify(action.logs),
+        });
+
+        writeEvent({
+          type: 'complete',
+          actionId: action.actionId,
+          recommendationId: action.recommendationId,
+          packageName: action.packageName,
+          status: 'verified',
+          message: verifiedMsg,
+          updatedReport: refreshed.report,
+          updatedPlan: refreshed.executionPlan,
+        });
+        res.end();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Dependency update failed.';
+        action.status = 'failed';
+        action.logs.push(message);
+        writeEvent({
+          type: 'complete',
+          actionId: action.actionId,
+          recommendationId: action.recommendationId,
+          packageName: action.packageName,
+          status: 'failed',
+          message,
+        });
+        res.end();
+      } finally {
+        runningDepActions.delete(execKey);
+      }
+    },
+  );
 
   api.get('/profiles', (_req: Request, res: Response) => {
     res.json({profiles: getAllProfiles()});
@@ -585,6 +863,7 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
         pathFindings: lastPathFindings,
         health: lastHealthReport,
         projectReport: lastProjectReport,
+        dependencyReport: lastDependencyReport,
         profileReport: lastProfileReport,
       });
       res.json({
@@ -599,6 +878,7 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
       pathFindings: lastPathFindings,
       health: lastHealthReport,
       projectReport: lastProjectReport,
+      dependencyReport: lastDependencyReport,
       profileReport: lastProfileReport,
     });
     res.json({

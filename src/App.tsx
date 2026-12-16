@@ -8,6 +8,9 @@ import {
   Wrench,
 } from 'lucide-react';
 import type {
+  DependencyAnalysisReport,
+  DependencyExecutionPlan,
+  DependencyExecutionStreamEvent,
   DetectionResult,
   DevelopmentProfile,
   EnvironmentHealthReport,
@@ -48,6 +51,10 @@ export default function App() {
   const [activePlan, setActivePlan] = useState<RemediationPlan | null>(null);
   const [checkLoading, setCheckLoading] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
+  const [dependencyReport, setDependencyReport] = useState<DependencyAnalysisReport | null>(null);
+  const [dependencyPlan, setDependencyPlan] = useState<DependencyExecutionPlan | null>(null);
+  const [dependencyLoading, setDependencyLoading] = useState(false);
+  const [dependencyError, setDependencyError] = useState<string | null>(null);
 
   const [profiles, setProfiles] = useState<DevelopmentProfile[]>([]);
   const [profileReport, setProfileReport] = useState<ProfileValidationReport | null>(null);
@@ -130,9 +137,55 @@ export default function App() {
     };
   }, [api, runScan]);
 
-  const handleRunProjectCheck = async (folderPath: string) => {
+  const runDependencyAnalysis = useCallback(
+    async (
+      folderPath: string,
+      options?: {offline?: boolean; refreshMetadata?: boolean},
+    ) => {
+      setDependencyLoading(true);
+      setDependencyError(null);
+      try {
+        const res = await api.analyzeDependencies(folderPath, options);
+        setDependencyReport(res.report);
+        setDependencyPlan(res.executionPlan);
+      } catch (err) {
+        setDependencyError(
+          err instanceof Error ? err.message : 'Dependency analysis failed.',
+        );
+      } finally {
+        setDependencyLoading(false);
+      }
+    },
+    [api],
+  );
+
+  const handleExecuteDependencyAction = useCallback(
+    async (
+      planId: string,
+      actionId: string,
+      onEvent: (event: DependencyExecutionStreamEvent) => void,
+    ) => {
+      await api.executeDependencyAction(planId, actionId, (evt) => {
+        onEvent(evt);
+        if (evt.updatedReport) {
+          setDependencyReport(evt.updatedReport);
+        }
+        if (evt.updatedPlan) {
+          setDependencyPlan(evt.updatedPlan);
+        }
+      });
+      void loadHistory();
+    },
+    [api, loadHistory],
+  );
+
+  const handleRunProjectCheck = async (
+    folderPath: string,
+    options?: {offline?: boolean; refreshMetadata?: boolean},
+  ) => {
     setCheckLoading(true);
     setCheckError(null);
+    const depPromise = runDependencyAnalysis(folderPath, options);
     try {
       const res = await api.checkProject(folderPath);
       setProjectReport(res.report);
@@ -144,6 +197,7 @@ export default function App() {
     } finally {
       setCheckLoading(false);
     }
+    await depPromise;
   };
 
   const handlePrepareToolInSetup = async (toolId: string) => {
@@ -282,7 +336,13 @@ export default function App() {
               plan={activePlan}
               checking={checkLoading}
               error={checkError}
+              dependencyReport={dependencyReport}
+              dependencyPlan={dependencyPlan}
+              dependencyLoading={dependencyLoading}
+              dependencyError={dependencyError}
               onRunCheck={handleRunProjectCheck}
+              onRefreshDependencies={runDependencyAnalysis}
+              onExecuteDependencyAction={handleExecuteDependencyAction}
               onOpenInSetupAssistant={(plan) => {
                 setActivePlan(plan);
                 setActiveTab('setup');

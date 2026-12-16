@@ -3,13 +3,17 @@ import path from 'node:path';
 import {
   ProjectAnalyzer,
   ToolScanner,
+  type DependencyAnalysisReport,
   type ProjectAnalysisReport,
 } from '../DevDoctor.Core/index.ts';
 import {
   NodeEnvironmentProvider,
   NodeFileSystem,
+  PackageMetadataService,
   ProcessRunner,
+  ProjectDependencyAnalyzer,
   RefreshedEnvironmentProvider,
+  SecurityAuditService,
   SqliteStore,
   WindowsRegistryReader,
 } from '../DevDoctor.Infrastructure/index.ts';
@@ -55,6 +59,40 @@ export function formatCheckReport(report: ProjectAnalysisReport): string {
   return lines.join('\n');
 }
 
+export function formatDependencyReport(report: DependencyAnalysisReport): string {
+  const lines: string[] = [
+    `Dev Doctor — Dependency Intelligence: ${report.projectName}`,
+    `Folder: ${report.projectPath}`,
+    `Package Managers: ${report.packageManagers.length > 0 ? report.packageManagers.join(', ') : 'none detected'}`,
+    `Summary: ${report.summary.total} total (${report.summary.direct} direct, ${report.summary.transitive} transitive) | Outdated: ${report.summary.outdated} | Deprecated: ${report.summary.deprecated}`,
+    `Security Audit: ${report.auditStatus.toUpperCase()} — ${report.auditSummary}`,
+    '',
+  ];
+
+  if (report.dependencies.length > 0) {
+    lines.push('Package                  | Declared     | Resolved     | Latest       | Compat       | Status');
+    lines.push('-------------------------+--------------+--------------+--------------+--------------+-----------');
+    for (const dep of report.dependencies.slice(0, 60)) {
+      lines.push(
+        `${pad(dep.name, 24)} | ${pad(dep.declaredVersion ?? '-', 12)} | ${pad(dep.resolvedVersion ?? '-', 12)} | ${pad(dep.latestStableVersion ?? '-', 12)} | ${pad(dep.latestCompatibleVersion ?? dep.compatibility, 12)} | ${dep.status}`,
+      );
+    }
+    if (report.dependencies.length > 60) {
+      lines.push(`... (${report.dependencies.length - 60} more dependencies; use --json for full inventory)`);
+    }
+  }
+
+  if (report.recommendations.length > 0) {
+    lines.push('', 'Recommendations:');
+    for (const rec of report.recommendations) {
+      lines.push(`  * [${rec.severity.toUpperCase()}] ${rec.packageName}: ${rec.explanation}`);
+      lines.push(`    Command: ${rec.command}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
 function rowWarnings(report: ProjectAnalysisReport): readonly string[] {
   return report.warnings;
 }
@@ -69,7 +107,7 @@ function pad(value: string, width: number): string {
 export async function runCheck(
   folderArg: string,
   jsonOutput: boolean,
-  options: {dbPath?: string} = {},
+  options: {dbPath?: string; includeDeps?: boolean; offline?: boolean} = {},
 ): Promise<number> {
   const resolvedFolder = path.resolve(folderArg);
   const fs = new NodeFileSystem();
@@ -92,6 +130,7 @@ export async function runCheck(
   const analyzer = new ProjectAnalyzer(fs, env.platform);
   const report = await analyzer.analyze(resolvedFolder, detections);
 
+  let dependencyReport: DependencyAnalysisReport | null = null;
   const store = new SqliteStore(options.dbPath ?? getDefaultDbPath());
   try {
     const satisfiedCount = report.checks.filter((c) => c.status === 'satisfied').length;
@@ -105,15 +144,76 @@ export async function runCheck(
       summary: `${report.projectName}: ${satisfiedCount}/${report.checks.length} requirements satisfied`,
       payloadJson: JSON.stringify(report),
     });
+
+    if (options.includeDeps) {
+      const metadataService = new PackageMetadataService(store);
+      const auditService = new SecurityAuditService(undefined, {store, processRunner});
+      const depAnalyzer = new ProjectDependencyAnalyzer(
+        fs,
+        env.platform,
+        metadataService,
+        auditService,
+      );
+      dependencyReport = await depAnalyzer.analyze(resolvedFolder, {
+        offline: options.offline,
+      });
+    }
   } finally {
     store.close();
   }
 
   if (jsonOutput) {
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    process.stdout.write(
+      `${JSON.stringify(dependencyReport ? {...report, dependencyReport} : report, null, 2)}\n`,
+    );
   } else {
     process.stdout.write(`${formatCheckReport(report)}\n`);
+    if (dependencyReport) {
+      process.stdout.write(`\n${formatDependencyReport(dependencyReport)}\n`);
+    }
   }
 
   return report.ready ? 0 : 2;
+}
+
+export async function runDependencyCheck(
+  folderArg: string,
+  jsonOutput: boolean,
+  options: {dbPath?: string; offline?: boolean; refresh?: boolean} = {},
+): Promise<number> {
+  const resolvedFolder = path.resolve(folderArg);
+  const fs = new NodeFileSystem();
+  if (!(await fs.isDirectory(resolvedFolder))) {
+    process.stderr.write(`Project folder not found: ${resolvedFolder}\n`);
+    return 1;
+  }
+
+  const processRunner = new ProcessRunner();
+  const baseEnv = new NodeEnvironmentProvider();
+  const store = new SqliteStore(options.dbPath ?? getDefaultDbPath());
+  let depReport: DependencyAnalysisReport;
+  try {
+    const metadataService = new PackageMetadataService(store);
+    const auditService = new SecurityAuditService(undefined, {store, processRunner});
+    const depAnalyzer = new ProjectDependencyAnalyzer(
+      fs,
+      baseEnv.platform,
+      metadataService,
+      auditService,
+    );
+    depReport = await depAnalyzer.analyze(resolvedFolder, {
+      offline: options.offline,
+      forceRefresh: options.refresh,
+    });
+  } finally {
+    store.close();
+  }
+
+  if (jsonOutput) {
+    process.stdout.write(`${JSON.stringify(depReport, null, 2)}\n`);
+  } else {
+    process.stdout.write(`${formatDependencyReport(depReport)}\n`);
+  }
+
+  return depReport.auditStatus === 'vulnerabilities-found' ? 2 : 0;
 }

@@ -21,7 +21,12 @@ export class ProcessRunner implements IProcessRunner {
       let command = request.executable;
       let spawnArgs = [...request.args];
 
-      if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(request.executable)) {
+      const isWinBatchCmd =
+        process.platform === 'win32' &&
+        (/\.(cmd|bat)$/i.test(request.executable) ||
+          ['npm', 'pnpm', 'yarn'].includes(request.executable.toLowerCase()));
+
+      if (isWinBatchCmd) {
         if (UNSAFE_CMD_CHARS.test(request.executable)) {
           resolve({
             exitCode: 1,
@@ -32,11 +37,15 @@ export class ProcessRunner implements IProcessRunner {
           });
           return;
         }
+        const batchTarget = /\.(cmd|bat)$/i.test(request.executable)
+          ? request.executable
+          : `${request.executable}.cmd`;
         command = process.env.ComSpec || 'cmd.exe';
-        spawnArgs = ['/d', '/c', request.executable, ...request.args];
+        spawnArgs = ['/d', '/c', batchTarget, ...request.args];
       }
 
       const child = spawn(command, spawnArgs, {
+        ...(request.cwd ? {cwd: request.cwd} : {}),
         shell: false,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
