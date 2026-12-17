@@ -1,12 +1,18 @@
 import {useMemo, useState} from 'react';
 import {
   CheckCircle2,
+  Clock,
+  FileJson,
   Layers,
+  Loader2,
+  PackageCheck,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Square,
+  Terminal,
   Wrench,
+  XCircle,
 } from 'lucide-react';
 import type {
   DevelopmentProfile,
@@ -20,6 +26,10 @@ import type {
   PackageAvailabilityResult,
 } from '../DevDoctor.Infrastructure/index.ts';
 import {StatusIndicator, type SemanticState} from './StatusIndicator.tsx';
+import {AlertBanner} from './ui/AlertBanner.tsx';
+import {EmptyState} from './ui/EmptyState.tsx';
+import {SectionHeader} from './ui/SectionHeader.tsx';
+import {ToolIcon} from './ui/ToolIcon.tsx';
 
 interface SetupAssistantViewProps {
   readonly catalogue: readonly ToolDefinition[];
@@ -82,14 +92,29 @@ export function SetupAssistantView({
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
-  const groupedActions = useMemo(() => {
+  const selectedTool = useMemo(
+    () => catalogue.find((t) => t.id === selectedToolId) ?? catalogue[0] ?? null,
+    [catalogue, selectedToolId],
+  );
+
+  const lifecycleGroups = useMemo(() => {
     const actions = activePlan?.actions ?? [];
+    const getStatus = (a: PlanAction) => statusByAction[a.actionId] ?? a.status;
     return {
-      installs: actions.filter((a) => a.actionKind === 'install'),
-      updates: actions.filter((a) => a.actionKind === 'update' || a.actionKind === 'repair'),
-      investigations: actions.filter((a) => a.actionKind === 'investigate'),
+      running: actions.filter((a) => getStatus(a) === 'running'),
+      planned: actions.filter(
+        (a) => getStatus(a) === 'pending-approval' && a.command.runner !== 'diagnostic',
+      ),
+      completed: actions.filter((a) => getStatus(a) === 'verified'),
+      failed: actions.filter((a) => getStatus(a) === 'failed'),
+      cancelled: actions.filter((a) => getStatus(a) === 'cancelled'),
+      investigations: actions.filter(
+        (a) =>
+          getStatus(a) === 'investigation-required' ||
+          (a.command.runner === 'diagnostic' && getStatus(a) === 'pending-approval'),
+      ),
     };
-  }, [activePlan]);
+  }, [activePlan, statusByAction]);
 
   const handlePreparePlan = async (actionKind: 'install' | 'update') => {
     setActionError(null);
@@ -153,6 +178,7 @@ export function SetupAssistantView({
     if (!activePlan) return;
     try {
       await onCancelPlanAction(activePlan.planId, action.actionId);
+      setStatusByAction((prev) => ({...prev, [action.actionId]: 'cancelled'}));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to cancel action.');
     }
@@ -163,6 +189,11 @@ export function SetupAssistantView({
     setActionError(null);
     try {
       const updatedPlan = await onRetryPlanAction(activePlan.planId, action.actionId);
+      setStatusByAction((prev) => {
+        const next = {...prev};
+        delete next[action.actionId];
+        return next;
+      });
       onSelectPlan(updatedPlan);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to retry action.');
@@ -191,35 +222,54 @@ export function SetupAssistantView({
   const renderActionCard = (action: PlanAction) => {
     const effectiveStatus = statusByAction[action.actionId] ?? action.status;
     const logs = logsByAction[action.actionId] ?? action.logs;
-    const isRunning = runningActionId === action.actionId;
+    const isRunning = runningActionId === action.actionId || effectiveStatus === 'running';
     const isDiagnostic = action.command.runner === 'diagnostic';
     const canRetry = effectiveStatus === 'failed' || effectiveStatus === 'cancelled';
 
+    const stateSurface =
+      effectiveStatus === 'running'
+        ? 'bg-sky-50/30'
+        : effectiveStatus === 'verified'
+          ? 'bg-emerald-50/25'
+          : effectiveStatus === 'failed'
+            ? 'bg-red-50/25'
+            : effectiveStatus === 'cancelled'
+              ? 'bg-slate-50/70'
+              : 'bg-white';
+
     return (
-      <div key={action.actionId} className="p-4 space-y-3">
+      <div key={action.actionId} className={`p-4 space-y-3 ${stateSurface}`}>
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-sm font-semibold text-slate-900">
-                {action.displayName}
-              </span>
-              <StatusIndicator state={effectiveStatus as SemanticState} />
-              <span className="text-xs font-mono text-slate-500">
-                Target: {action.targetVersion}
-              </span>
-              {action.requiresAdmin && (
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800">
-                  <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-                  May require elevation
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <ToolIcon toolId={action.toolId} />
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-slate-900">
+                  {action.displayName}
                 </span>
-              )}
-            </div>
-            <div className="text-xs text-slate-600">
-              Package: <strong className="font-mono text-slate-800">{action.wingetPackageId}</strong>{' '}
-              · Source: <span className="font-mono">{action.installSource}</span> · {action.reason}
-            </div>
-            <div className="text-xs text-slate-500">
-              Verification: {action.verificationProcedure}
+                <StatusIndicator state={effectiveStatus as SemanticState} />
+                <span className="text-[11px] font-mono text-slate-500 uppercase">
+                  {action.actionKind}
+                </span>
+                <span className="text-xs font-mono text-slate-600">
+                  · Target: {action.targetVersion}
+                </span>
+                {action.requiresAdmin && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800">
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
+                    <span>May require elevation</span>
+                  </span>
+                )}
+              </div>
+              <div className="text-xs text-slate-600">
+                Package:{' '}
+                <strong className="font-mono text-slate-800">{action.wingetPackageId}</strong>{' '}
+                · Source: <span className="font-mono">{action.installSource}</span> ·{' '}
+                {action.reason}
+              </div>
+              <div className="text-xs text-slate-500">
+                Verification: {action.verificationProcedure}
+              </div>
             </div>
           </div>
 
@@ -228,7 +278,7 @@ export function SetupAssistantView({
               <button
                 type="button"
                 onClick={() => handleCancel(action)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-red-600 rounded-md hover:bg-red-700 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors whitespace-nowrap"
               >
                 <Square className="w-3 h-3" aria-hidden="true" />
                 <span>Cancel</span>
@@ -237,7 +287,7 @@ export function SetupAssistantView({
               <button
                 type="button"
                 onClick={() => handleRetry(action)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Prepare Retry</span>
@@ -246,23 +296,23 @@ export function SetupAssistantView({
               <button
                 type="button"
                 onClick={() => handleExecute(action)}
-                disabled={
-                  runningActionId !== null ||
-                  effectiveStatus === 'verified'
-                }
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap"
+                disabled={runningActionId !== null || effectiveStatus === 'verified'}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 disabled:opacity-50 transition-colors whitespace-nowrap shadow-xs"
               >
                 <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>
-                  {effectiveStatus === 'verified' ? 'Verified' : 'Approve & Run'}
+                  {effectiveStatus === 'verified' ? 'Completed' : 'Approve & Run'}
                 </span>
               </button>
             ) : null}
           </div>
         </div>
 
-        <div className="bg-slate-50 border border-slate-200 rounded-md px-3 py-2 font-mono text-xs text-slate-800 overflow-x-auto">
-          {action.command.executable} {action.command.args.join(' ')}
+        <div className="bg-[#12141a] text-slate-100 rounded-md px-3.5 py-2.5 font-mono text-xs overflow-x-auto flex items-center gap-2">
+          <Terminal className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+          <span>
+            {action.command.executable} {action.command.args.join(' ')}
+          </span>
         </div>
 
         {action.expectedChanges.length > 0 && (
@@ -274,7 +324,7 @@ export function SetupAssistantView({
         )}
 
         {logs.length > 0 && (
-          <pre className="bg-slate-900 text-slate-100 rounded-md p-3 font-mono text-xs max-h-48 overflow-y-auto whitespace-pre-wrap">
+          <pre className="bg-[#0d0f14] text-slate-200 border border-slate-800 rounded-md p-3 font-mono text-xs max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed">
             {logs.join('\n')}
           </pre>
         )}
@@ -282,262 +332,345 @@ export function SetupAssistantView({
     );
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Tool Setup & Version Selector */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">
-            Version-Aware Tool Installer
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Select a built-in catalogue tool, verify package availability, and generate a single-use server plan.
-          </p>
+  const renderLifecycleSection = (
+    title: string,
+    icon: typeof Clock,
+    actions: readonly PlanAction[],
+    headerTint: string,
+  ) => {
+    if (actions.length === 0) return null;
+    const Icon = icon;
+    return (
+      <div className="border-t border-slate-200/80 first:border-t-0">
+        <div
+          className={`px-4 py-2 text-xs font-semibold flex items-center justify-between gap-2 ${headerTint}`}
+        >
+          <span className="inline-flex items-center gap-2">
+            <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{title}</span>
+          </span>
+          <span className="font-mono tabular-nums text-[11px] opacity-80">
+            {actions.length}
+          </span>
         </div>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[200px]">
-            <label htmlFor="setup-tool-select" className="block text-xs font-medium text-slate-700 mb-1">
-              Catalogue Tool
-            </label>
-            <select
-              id="setup-tool-select"
-              value={selectedToolId}
-              onChange={(e) => {
-                setSelectedToolId(e.target.value);
-                setAvailability(null);
-              }}
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md bg-white focus:outline-none focus:border-emerald-600"
-            >
-              {catalogue.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.displayName} ({t.wingetPackageId})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="w-44">
-            <label htmlFor="setup-version-input" className="block text-xs font-medium text-slate-700 mb-1">
-              Target Version (optional)
-            </label>
-            <input
-              id="setup-version-input"
-              type="text"
-              value={targetVersionInput}
-              onChange={(e) => setTargetVersionInput(e.target.value)}
-              placeholder="e.g. 22.14.0 or latest"
-              className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md focus:outline-none focus:border-emerald-600"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={handleCheckAvail}
-            disabled={checkingAvail}
-            className="px-3 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
-          >
-            {checkingAvail ? 'Checking...' : 'Check Availability'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handlePreparePlan('install')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 whitespace-nowrap"
-          >
-            <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Prepare Install Plan</span>
-          </button>
+        <div className="divide-y divide-slate-200/80">
+          {actions.map(renderActionCard)}
         </div>
-
-        {availability && (
-          <div className="bg-slate-50 border border-slate-200 rounded-md px-3 py-2 text-xs flex items-center justify-between gap-4">
-            <span className="text-slate-700">
-              <strong className="font-mono">{availability.packageId}</strong>: {availability.message}
-            </span>
-            <StatusIndicator
-              state={availability.available ? 'satisfied' : 'warning'}
-              label={availability.available ? 'Available' : 'Unavailable'}
-            />
-          </div>
-        )}
       </div>
+    );
+  };
 
-      {/* Developer Profiles Section */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              Development Profiles
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Validate workstation readiness against role profiles or customize profile rules.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Select development profile"
-              value={selectedProfileId}
-              onChange={(e) => setSelectedProfileId(e.target.value)}
-              className="px-3 py-1.5 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:border-emerald-600"
-            >
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => void onCheckProfile(selectedProfileId)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 whitespace-nowrap"
-            >
-              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Validate Profile</span>
-            </button>
-            <button
-              type="button"
-              onClick={openProfileEditor}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50 whitespace-nowrap"
-            >
-              Edit / Export JSON
-            </button>
-          </div>
-        </div>
+  return (
+    <div className="space-y-5">
+      {/* Top 2-column configuration grid on xl screens */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        {/* Tool Browser & Version-Aware Installer */}
+        <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col">
+          <SectionHeader
+            title="Version-Aware Tool Installer"
+            subtitle="Browse catalogue tools, verify WinGet availability, and prepare a single-use plan"
+          />
 
-        {profileError && (
-          <div className="text-xs text-red-700">{profileError}</div>
-        )}
-
-        {editingProfile && (
-          <div className="space-y-2 border border-slate-200 rounded-md p-3 bg-slate-50">
-            <textarea
-              value={profileJsonEditor}
-              onChange={(e) => setProfileJsonEditor(e.target.value)}
-              rows={10}
-              aria-label="Profile JSON definition"
-              className="w-full p-2 font-mono text-xs border border-slate-200 rounded bg-white"
-            />
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingProfile(false)}
-                className="px-3 py-1 text-xs font-medium text-slate-600 border border-slate-200 rounded bg-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSaveProfileJson()}
-                className="px-3 py-1 text-xs font-medium text-white bg-emerald-600 rounded"
-              >
-                Save Profile
-              </button>
-            </div>
-          </div>
-        )}
-
-        {activeProfileReport && (
-          <div className="border border-slate-200 rounded-md overflow-hidden">
-            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-900">
-                {activeProfileReport.profile.name} ({activeProfileReport.requiredSatisfied}/
-                {activeProfileReport.requiredTotal} required)
-              </span>
-              <StatusIndicator
-                state={activeProfileReport.ready ? 'satisfied' : 'mismatch'}
-                label={activeProfileReport.ready ? 'Profile Ready' : 'Missing Requirements'}
-              />
-            </div>
-            <div className="divide-y divide-slate-200">
-              {activeProfileReport.checks.map((c) => (
-                <div
-                  key={c.rule.toolId}
-                  className="px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <StatusIndicator state={c.status as SemanticState} />
-                    <span className="font-medium text-slate-900">{c.displayName}</span>
-                    <span className="text-slate-500">
-                      ({c.rule.required ? 'Required' : 'Optional'} · {c.rule.compatibleRange})
-                    </span>
-                  </div>
-                  <span className="text-slate-600">{c.summary}</span>
+          <div className="p-4 space-y-4 flex-1 flex flex-col justify-between">
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="setup-tool-select"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    Catalogue Tool
+                  </label>
+                  <select
+                    id="setup-tool-select"
+                    value={selectedToolId}
+                    onChange={(e) => {
+                      setSelectedToolId(e.target.value);
+                      setAvailability(null);
+                    }}
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:border-emerald-600"
+                  >
+                    {catalogue.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.displayName} ({t.wingetPackageId})
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              ))}
+
+                <div>
+                  <label
+                    htmlFor="setup-version-input"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    Target Version
+                  </label>
+                  <input
+                    id="setup-version-input"
+                    type="text"
+                    value={targetVersionInput}
+                    onChange={(e) => setTargetVersionInput(e.target.value)}
+                    placeholder="e.g. 22.14.0"
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-md bg-slate-50/50 focus:bg-white focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+
+              {selectedTool && (
+                <div className="flex items-center gap-3 bg-slate-50 border border-slate-200/80 rounded-md px-3 py-2.5 text-xs">
+                  <ToolIcon toolId={selectedTool.id} />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-slate-900">
+                      {selectedTool.displayName}
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-500 truncate">
+                      WinGet: {selectedTool.wingetPackageId} · Detector: {selectedTool.detectorKind}
+                      {selectedTool.installStrategy ? ` · ${selectedTool.installStrategy}` : ''}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {availability && (
+                <AlertBanner
+                  tone={availability.available ? 'success' : 'warning'}
+                  title={availability.available ? 'Package Available' : 'Package Unavailable'}
+                >
+                  <span className="font-mono font-semibold">{availability.packageId}</span>:{' '}
+                  {availability.message}
+                </AlertBanner>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleCheckAvail}
+                disabled={checkingAvail}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap"
+              >
+                <PackageCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{checkingAvail ? 'Checking...' : 'Check Availability'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlePreparePlan('update')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
+              >
+                <span>Prepare Update</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlePreparePlan('install')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 transition-colors whitespace-nowrap shadow-xs"
+              >
+                <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Prepare Install Plan</span>
+              </button>
             </div>
           </div>
-        )}
+        </section>
+
+        {/* Development Profiles Section */}
+        <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col">
+          <SectionHeader
+            title="Development Profiles"
+            subtitle="Validate workstation readiness against role baselines or customize profile JSON"
+          />
+
+          <div className="p-4 space-y-4 flex-1">
+            <div className="flex flex-wrap items-end gap-2.5">
+              <div className="flex-1 min-w-[180px]">
+                <label
+                  htmlFor="setup-profile-select"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Role Profile
+                </label>
+                <select
+                  id="setup-profile-select"
+                  aria-label="Select development profile"
+                  value={selectedProfileId}
+                  onChange={(e) => setSelectedProfileId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:border-emerald-600"
+                >
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void onCheckProfile(selectedProfileId)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 transition-colors whitespace-nowrap shadow-xs"
+              >
+                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Validate Profile</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={openProfileEditor}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
+              >
+                <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Edit JSON</span>
+              </button>
+            </div>
+
+            {profileError && (
+              <AlertBanner tone="error">{profileError}</AlertBanner>
+            )}
+
+            {editingProfile && (
+              <div className="space-y-2.5 border border-slate-200 rounded-md p-3 bg-slate-50">
+                <textarea
+                  value={profileJsonEditor}
+                  onChange={(e) => setProfileJsonEditor(e.target.value)}
+                  rows={8}
+                  aria-label="Profile JSON definition"
+                  className="w-full p-2.5 font-mono text-xs border border-slate-200 rounded bg-white focus:outline-none focus:border-emerald-600"
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingProfile(false)}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-600 border border-slate-200 rounded bg-white hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveProfileJson()}
+                    className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded hover:bg-emerald-700"
+                  >
+                    Save Profile
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeProfileReport ? (
+              <div className="border border-slate-200/80 rounded-md overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-900">
+                    {activeProfileReport.profile.name}{' '}
+                    <span className="font-mono text-slate-500 font-normal">
+                      ({activeProfileReport.requiredSatisfied}/
+                      {activeProfileReport.requiredTotal} required)
+                    </span>
+                  </span>
+                  <StatusIndicator
+                    state={activeProfileReport.ready ? 'satisfied' : 'mismatch'}
+                    label={activeProfileReport.ready ? 'Profile Ready' : 'Missing Requirements'}
+                  />
+                </div>
+                <div className="divide-y divide-slate-200/70 max-h-56 overflow-y-auto">
+                  {activeProfileReport.checks.map((c) => (
+                    <div
+                      key={c.rule.toolId}
+                      className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <StatusIndicator state={c.status as SemanticState} />
+                        <span className="font-medium text-slate-900">{c.displayName}</span>
+                        <span className="text-slate-500 font-mono text-[11px]">
+                          {c.rule.required ? 'Required' : 'Optional'} · {c.rule.compatibleRange}
+                        </span>
+                      </div>
+                      <span className="text-slate-600">{c.summary}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              !editingProfile && (
+                <div className="border border-dashed border-slate-200 rounded-md p-4 text-xs text-slate-500 text-center">
+                  Select a profile and click Validate Profile to compare required tools against your workstation.
+                </div>
+              )
+            )}
+          </div>
+        </section>
       </div>
 
       {actionError && (
-        <div
-          role="alert"
-          className="bg-white border border-red-200 rounded-lg p-4 text-sm text-red-700"
-        >
+        <AlertBanner tone="error" title="Plan Execution Error">
           {actionError}
-        </div>
+        </AlertBanner>
       )}
 
-      {/* Active Remediation Plan */}
+      {/* Active Remediation Plan with clear lifecycle state separation */}
       {!activePlan || activePlan.actions.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-2">
-          <CheckCircle2 className="w-6 h-6 text-emerald-600 mx-auto" aria-hidden="true" />
-          <div className="text-sm font-medium text-slate-900">
-            No pending setup actions
-          </div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Prepare an installation above, run a Project Doctor check, or validate a Development Profile to review and execute remediation actions.
-          </p>
-        </div>
+        <EmptyState
+          icon={<CheckCircle2 className="w-5 h-5 text-emerald-600" aria-hidden="true" />}
+          title="No pending setup actions"
+          description="Prepare an installation or update above, run a Project Doctor check, or validate a Development Profile to review commands and approve execution."
+        />
       ) : (
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                Active Remediation Plan
-              </h3>
-              <p className="text-xs text-slate-500">
-                Each action executes at most once and expires at{' '}
-                {new Date(activePlan.expiresAt).toLocaleTimeString()}.
-              </p>
-            </div>
-            <span className="text-xs font-mono text-slate-500">{activePlan.planId}</span>
+        <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <SectionHeader
+            title="Active Remediation Plan"
+            subtitle={`Review exact commands before approving · Single-use actions expire at ${new Date(
+              activePlan.expiresAt,
+            ).toLocaleTimeString()}`}
+            actions={
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-slate-500">
+                <span>
+                  {lifecycleGroups.planned.length} planned · {lifecycleGroups.running.length}{' '}
+                  running · {lifecycleGroups.completed.length} completed ·{' '}
+                  {lifecycleGroups.failed.length} failed · {lifecycleGroups.cancelled.length}{' '}
+                  cancelled
+                </span>
+                <span className="text-slate-400">{activePlan.planId}</span>
+              </div>
+            }
+          />
+
+          <div>
+            {renderLifecycleSection(
+              'Running Actions',
+              Loader2,
+              lifecycleGroups.running,
+              'bg-sky-50/80 text-sky-900 border-b border-sky-200/70',
+            )}
+            {renderLifecycleSection(
+              'Planned Actions (Awaiting Approval)',
+              Clock,
+              lifecycleGroups.planned,
+              'bg-slate-50 text-slate-700 border-b border-slate-200/80',
+            )}
+            {renderLifecycleSection(
+              'Failed Actions',
+              XCircle,
+              lifecycleGroups.failed,
+              'bg-red-50/80 text-red-900 border-b border-red-200/70',
+            )}
+            {renderLifecycleSection(
+              'Cancelled Actions',
+              Square,
+              lifecycleGroups.cancelled,
+              'bg-slate-100 text-slate-700 border-b border-slate-200/80',
+            )}
+            {renderLifecycleSection(
+              'Completed & Verified Actions',
+              CheckCircle2,
+              lifecycleGroups.completed,
+              'bg-emerald-50/80 text-emerald-900 border-b border-emerald-200/70',
+            )}
+            {renderLifecycleSection(
+              'Investigation Required (Manual Verification)',
+              ShieldAlert,
+              lifecycleGroups.investigations,
+              'bg-amber-50/80 text-amber-900 border-b border-amber-200/70',
+            )}
           </div>
-
-          {groupedActions.installs.length > 0 && (
-            <div className="border-b border-slate-200">
-              <div className="px-4 py-2 bg-slate-50 text-xs font-semibold text-slate-600">
-                Missing Tools to Install ({groupedActions.installs.length})
-              </div>
-              <div className="divide-y divide-slate-200">
-                {groupedActions.installs.map(renderActionCard)}
-              </div>
-            </div>
-          )}
-
-          {groupedActions.updates.length > 0 && (
-            <div className="border-b border-slate-200">
-              <div className="px-4 py-2 bg-slate-50 text-xs font-semibold text-slate-600">
-                Version Upgrades & Repairs ({groupedActions.updates.length})
-              </div>
-              <div className="divide-y divide-slate-200">
-                {groupedActions.updates.map(renderActionCard)}
-              </div>
-            </div>
-          )}
-
-          {groupedActions.investigations.length > 0 && (
-            <div>
-              <div className="px-4 py-2 bg-slate-50 text-xs font-semibold text-slate-600">
-                Investigation Required (Manual Verification) ({groupedActions.investigations.length})
-              </div>
-              <div className="divide-y divide-slate-200">
-                {groupedActions.investigations.map(renderActionCard)}
-              </div>
-            </div>
-          )}
-        </div>
+        </section>
       )}
     </div>
   );

@@ -1,10 +1,15 @@
 import {Fragment, useEffect, useState} from 'react';
 import {
+  ArrowUpRight,
   ChevronDown,
   ChevronRight,
+  Cpu,
   FolderSearch,
+  Package,
   Play,
   RefreshCw,
+  ShieldAlert,
+  Sparkles,
   Wrench,
 } from 'lucide-react';
 import type {
@@ -19,6 +24,12 @@ import {
   type ProjectDoctorSection,
 } from './ProjectDependenciesPanel.tsx';
 import {StatusIndicator, type SemanticState} from './StatusIndicator.tsx';
+import {AlertBanner} from './ui/AlertBanner.tsx';
+import {EmptyState} from './ui/EmptyState.tsx';
+import {MetricGridSkeleton, TableSkeleton} from './ui/LoadingSkeleton.tsx';
+import {MetricCard} from './ui/MetricCard.tsx';
+import {SectionHeader} from './ui/SectionHeader.tsx';
+import {ToolIcon} from './ui/ToolIcon.tsx';
 
 interface ProjectCheckViewProps {
   readonly defaultProjectPath: string;
@@ -65,6 +76,7 @@ export function ProjectCheckView({
   const [offlineMode, setOfflineMode] = useState(false);
   const [activeSection, setActiveSection] = useState<ProjectDoctorSection>('overview');
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
+  const [showAllWarnings, setShowAllWarnings] = useState(false);
 
   useEffect(() => {
     if (defaultProjectPath && !folderInput) {
@@ -107,22 +119,29 @@ export function ProjectCheckView({
     ...(report?.warnings ?? []),
     ...(dependencyReport?.warnings ?? []),
   ];
+  const visibleWarnings = showAllWarnings ? allWarnings : allWarnings.slice(0, 3);
+
+  const satisfiedChecks =
+    report?.checks.filter((c) => c.status === 'satisfied').length ?? 0;
 
   return (
     <div className="space-y-5">
+      {/* Project Selection & Analysis Bar */}
       <form
         onSubmit={handleSubmit}
-        className="bg-white border border-slate-200 rounded-lg p-5 space-y-3"
+        className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-5 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
       >
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Project Doctor</h2>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Analyze Local Project
+            </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Read-only runtime, manifest, lockfile, version compatibility, and advisory analysis. Project scripts are never executed.
             </p>
           </div>
-          <div className="flex items-center gap-4">
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-700 select-none">
               <input
                 type="checkbox"
                 checked={offlineMode}
@@ -135,7 +154,7 @@ export function ProjectCheckView({
               <button
                 type="button"
                 onClick={() => setFolderInput(defaultProjectPath)}
-                className="text-xs font-medium text-emerald-700 hover:underline whitespace-nowrap"
+                className="text-xs font-medium text-emerald-700 hover:text-emerald-800 hover:underline whitespace-nowrap"
               >
                 Use Current Workspace
               </button>
@@ -143,7 +162,7 @@ export function ProjectCheckView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative flex-1 min-w-[260px]">
             <FolderSearch
               className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -155,17 +174,19 @@ export function ProjectCheckView({
               onChange={(e) => setFolderInput(e.target.value)}
               placeholder="C:\Repos\MyProject or /path/to/repo"
               aria-label="Project folder path"
-              className="w-full pl-9 pr-3 py-2 text-sm font-mono border border-slate-200 rounded-md focus:outline-none focus:border-emerald-600"
+              className="w-full pl-9 pr-3 py-2 text-xs font-mono border border-slate-200 rounded-md bg-slate-50/50 focus:bg-white focus:outline-none focus:border-emerald-600 transition-colors"
             />
           </div>
+
           <button
             type="submit"
             disabled={checking || !folderInput.trim()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 disabled:opacity-50 transition-colors whitespace-nowrap shadow-xs"
           >
             <Play className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{checking ? 'Analyzing...' : 'Check Project'}</span>
           </button>
+
           {dependencyReport && onRefreshDependencies && (
             <button
               type="button"
@@ -176,7 +197,7 @@ export function ProjectCheckView({
                   refreshMetadata: !offlineMode,
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${dependencyLoading ? 'animate-spin' : ''}`}
@@ -189,89 +210,113 @@ export function ProjectCheckView({
       </form>
 
       {error && (
-        <div
-          role="alert"
-          className="bg-white border border-red-200 rounded-lg p-4 text-sm text-red-700"
-        >
+        <AlertBanner tone="error" title="Project Analysis Failed">
           {error}
+        </AlertBanner>
+      )}
+
+      {checking && !report && (
+        <div className="space-y-4">
+          <MetricGridSkeleton count={4} />
+          <TableSkeleton
+            rows={5}
+            columns={5}
+            message="Inspecting project manifests, lockfiles, and runtime constraints..."
+          />
         </div>
       )}
 
       {!report && !checking && (
-        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-3">
-          <div className="text-sm font-medium text-slate-900">
-            Select a project folder to inspect runtimes and dependencies
-          </div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Project Doctor checks toolchain requirements, parses Node.js and .NET lockfiles, compares latest stable and compatible versions, and prepares copyable upgrade commands.
-          </p>
-          {defaultProjectPath && (
-            <button
-              type="button"
-              onClick={() => {
-                setFolderInput(defaultProjectPath);
-                void onRunCheck(defaultProjectPath, {offline: offlineMode});
-              }}
-              className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700"
-            >
-              Check Current Folder
-            </button>
-          )}
-        </div>
+        <EmptyState
+          icon={<FolderSearch className="w-5 h-5" aria-hidden="true" />}
+          title="Select a project folder to inspect runtimes and dependencies"
+          description="Project Doctor checks toolchain requirements, parses Node.js and .NET lockfiles, compares latest stable and compatible versions, and prepares copyable upgrade commands."
+          action={
+            defaultProjectPath && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFolderInput(defaultProjectPath);
+                  void onRunCheck(defaultProjectPath, {offline: offlineMode});
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 transition-colors"
+              >
+                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Check Current Folder</span>
+              </button>
+            )
+          }
+        />
       )}
 
       {report && (
         <>
-          {/* Compact summary bar */}
-          <div className="bg-white border border-slate-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 divide-y md:divide-y-0 md:divide-x divide-slate-200">
-            <div className="pt-2 md:pt-0">
-              <div className="text-xs font-medium text-slate-500">Runtime Checks</div>
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <span className="text-lg font-semibold font-mono tabular-nums text-slate-900">
-                  {report.checks.filter((c) => c.status === 'satisfied').length} /{' '}
-                  {report.checks.length}
-                </span>
+          {/* Project Health Summary Metrics */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <MetricCard
+              label="Runtime Checks"
+              value={`${satisfiedChecks} / ${report.checks.length}`}
+              status={
                 <StatusIndicator
                   state={report.ready ? 'satisfied' : 'mismatch'}
                   label={report.ready ? 'Ready' : 'Action Needed'}
                 />
-              </div>
-            </div>
+              }
+              detail={
+                report.ready
+                  ? 'Workstation matches project constraints'
+                  : `${report.checks.length - satisfiedChecks} requirement mismatch`
+              }
+              icon={<Cpu className="w-4 h-4" aria-hidden="true" />}
+            />
 
-            <div className="pt-2 md:pt-0 md:pl-4">
-              <div className="text-xs font-medium text-slate-500">Dependencies</div>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="text-lg font-semibold font-mono tabular-nums text-slate-900">
-                  {dependencyLoading && !dependencyReport
-                    ? '…'
-                    : (dependencyReport?.summary.total ?? 0)}
-                </span>
-                <span className="text-xs text-slate-500">
-                  {dependencyReport
-                    ? `${dependencyReport.summary.direct} direct · ${dependencyReport.summary.transitive} transitive`
-                    : 'Pending'}
-                </span>
-              </div>
-            </div>
+            <MetricCard
+              label="Dependencies"
+              value={
+                dependencyLoading && !dependencyReport
+                  ? '…'
+                  : (dependencyReport?.summary.total ?? 0)
+              }
+              detail={
+                dependencyReport
+                  ? `${dependencyReport.summary.direct} direct · ${dependencyReport.summary.transitive} transitive`
+                  : 'Scanning dependency graph'
+              }
+              icon={<Package className="w-4 h-4" aria-hidden="true" />}
+            />
 
-            <div className="pt-2 md:pt-0 md:pl-4">
-              <div className="text-xs font-medium text-slate-500">Outdated</div>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="text-lg font-semibold font-mono tabular-nums text-slate-900">
-                  {dependencyReport?.summary.outdated ?? 0}
-                </span>
-                <span className="text-xs text-slate-500">
-                  {dependencyReport
-                    ? `${dependencyReport.summary.majorUpdates} major · ${dependencyReport.summary.deprecated} deprecated`
-                    : '—'}
-                </span>
-              </div>
-            </div>
+            <MetricCard
+              label="Outdated Packages"
+              value={
+                dependencyLoading && !dependencyReport
+                  ? '…'
+                  : (dependencyReport?.summary.outdated ?? 0)
+              }
+              detail={
+                dependencyReport
+                  ? `${dependencyReport.summary.majorUpdates} major · ${dependencyReport.summary.deprecated} deprecated`
+                  : 'Waiting for registry metadata'
+              }
+              icon={<ArrowUpRight className="w-4 h-4" aria-hidden="true" />}
+            />
 
-            <div className="pt-2 md:pt-0 md:pl-4">
-              <div className="text-xs font-medium text-slate-500">Security Audit</div>
-              <div className="mt-1 flex items-center justify-between gap-2">
-                {dependencyReport ? (
+            <MetricCard
+              label="Security Audit"
+              value={
+                dependencyReport
+                  ? dependencyReport.auditStatus === 'clean'
+                    ? '0 Found'
+                    : dependencyReport.auditStatus === 'vulnerabilities-found'
+                      ? `${dependencyReport.summary.vulnerabilitiesTotal} Found`
+                      : dependencyReport.auditStatus === 'incomplete-analysis'
+                        ? 'Incomplete'
+                        : 'Unavailable'
+                  : dependencyLoading
+                    ? 'Scanning'
+                    : 'Not Run'
+              }
+              status={
+                dependencyReport ? (
                   <StatusIndicator
                     state={
                       dependencyReport.auditStatus === 'clean'
@@ -284,36 +329,46 @@ export function ProjectCheckView({
                       dependencyReport.auditStatus === 'clean'
                         ? 'Clean'
                         : dependencyReport.auditStatus === 'vulnerabilities-found'
-                          ? `${dependencyReport.summary.vulnerabilitiesTotal} Found`
+                          ? 'At Risk'
                           : dependencyReport.auditStatus === 'incomplete-analysis'
                             ? 'Incomplete'
                             : 'Unavailable'
                     }
                   />
-                ) : (
-                  <span className="text-xs text-slate-400">
-                    {dependencyLoading ? 'Scanning...' : 'Not run'}
-                  </span>
-                )}
-              </div>
-            </div>
+                ) : undefined
+              }
+              detail={
+                dependencyReport?.auditSources.length
+                  ? dependencyReport.auditSources.join(', ')
+                  : 'Advisory coverage check'
+              }
+              icon={<ShieldAlert className="w-4 h-4" aria-hidden="true" />}
+            />
 
-            <div className="pt-2 md:pt-0 md:pl-4">
-              <div className="text-xs font-medium text-slate-500">Recommendations</div>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="text-lg font-semibold font-mono tabular-nums text-slate-900">
-                  {dependencyReport?.recommendations.length ?? 0}
-                </span>
-                <span className="text-xs text-slate-500">
-                  {dependencyReport?.offline ? 'Offline mode' : 'Copyable commands'}
-                </span>
-              </div>
-            </div>
+            <MetricCard
+              label="Recommendations"
+              value={
+                dependencyLoading && !dependencyReport
+                  ? '…'
+                  : (dependencyReport?.recommendations.length ?? 0)
+              }
+              detail={
+                dependencyReport
+                  ? `${dependencyReport.summary.compatibleUpdates} compatible · ${
+                      dependencyReport.offline ? 'Offline cache' : 'Copy & apply ready'
+                    }`
+                  : 'Preparing safe upgrade paths'
+              }
+              icon={<Sparkles className="w-4 h-4 text-emerald-600" aria-hidden="true" />}
+            />
           </div>
 
-          {/* Section navigation tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2">
-            <nav className="flex flex-wrap items-center gap-1" aria-label="Project Doctor sections">
+          {/* Section Sub-navigation & Runtime Remediation Action */}
+          <div className="bg-white border border-slate-200/90 rounded-lg px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-3">
+            <nav
+              className="flex flex-wrap items-center gap-1"
+              aria-label="Project Doctor sections"
+            >
               {sections.map((sec) => {
                 const active = activeSection === sec.id;
                 return (
@@ -324,14 +379,14 @@ export function ProjectCheckView({
                     aria-current={active ? 'page' : undefined}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-transparent'
                     }`}
                   >
                     <span>{sec.label}</span>
                     {sec.count !== undefined && (
-                      <span className="ml-1.5 font-mono text-[11px] opacity-80">
-                        ({sec.count})
+                      <span className="ml-1.5 font-mono tabular-nums text-[11px] opacity-75">
+                        {sec.count}
                       </span>
                     )}
                   </button>
@@ -343,7 +398,7 @@ export function ProjectCheckView({
               <button
                 type="button"
                 onClick={() => onOpenInSetupAssistant(plan)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 transition-colors whitespace-nowrap"
               >
                 <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Open Runtime Remediation ({plan.actions.length})</span>
@@ -353,66 +408,92 @@ export function ProjectCheckView({
 
           {activeSection === 'overview' ? (
             <div className="space-y-4">
-              <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
+              {/* Project Summary Header */}
+              <div className="bg-white border border-slate-200/90 rounded-lg p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    {report.projectName}
-                  </h3>
-                  <span className="text-xs font-mono text-slate-500">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      {report.projectName}
+                    </h3>
+                    <StatusIndicator
+                      state={report.ready ? 'satisfied' : 'mismatch'}
+                      label={report.ready ? 'Runtime Ready' : 'Mismatch Detected'}
+                    />
+                  </div>
+                  <span className="text-xs font-mono text-slate-500 break-all">
                     {report.projectPath}
                   </span>
                 </div>
-                <div className="text-xs text-slate-600">
-                  Technologies:{' '}
-                  <span className="font-medium text-slate-900">
-                    {report.technologies.length > 0
-                      ? report.technologies.join(' · ')
-                      : 'None detected'}
-                  </span>
-                  {dependencyReport && dependencyReport.packageManagers.length > 0 && (
-                    <>
-                      {' '}
-                      · Package Managers:{' '}
-                      <span className="font-medium text-slate-900">
-                        {dependencyReport.packageManagers.join(', ')}
-                      </span>
-                    </>
-                  )}
-                </div>
-                <div className="text-xs text-slate-500 font-mono">
-                  Manifests:{' '}
-                  {report.detectedFiles.length > 0
-                    ? report.detectedFiles.join(', ')
-                    : 'none'}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1 text-xs">
+                  <div>
+                    <span className="text-slate-500 block">Technologies</span>
+                    <span className="font-medium text-slate-900">
+                      {report.technologies.length > 0
+                        ? report.technologies.join(' · ')
+                        : 'None detected'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Package Managers</span>
+                    <span className="font-medium font-mono text-slate-900">
+                      {dependencyReport && dependencyReport.packageManagers.length > 0
+                        ? dependencyReport.packageManagers.join(', ')
+                        : '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Detected Manifests</span>
+                    <span className="font-mono text-slate-700 break-all">
+                      {report.detectedFiles.length > 0
+                        ? report.detectedFiles.join(', ')
+                        : 'none'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
               {allWarnings.length > 0 && (
-                <div className="bg-white border border-amber-200 rounded-lg p-4 space-y-1">
-                  <div className="text-xs font-semibold text-amber-800">
-                    Project & Dependency Warnings
-                  </div>
-                  {allWarnings.map((w, idx) => (
-                    <div key={idx} className="text-xs text-amber-800">
-                      {w}
-                    </div>
-                  ))}
-                </div>
+                <AlertBanner
+                  tone="warning"
+                  title={`Project & Dependency Warnings (${allWarnings.length})`}
+                  action={
+                    allWarnings.length > 3 ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllWarnings((prev) => !prev)}
+                        className="text-xs font-medium text-amber-900 underline hover:no-underline whitespace-nowrap"
+                      >
+                        {showAllWarnings
+                          ? 'Show fewer'
+                          : `Show all (${allWarnings.length})`}
+                      </button>
+                    ) : undefined
+                  }
+                >
+                  <ul className="space-y-1 mt-1">
+                    {visibleWarnings.map((w, idx) => (
+                      <li key={idx}>{w}</li>
+                    ))}
+                  </ul>
+                </AlertBanner>
               )}
 
-              <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-                <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    Requirement Comparison Matrix
-                  </h3>
-                  <span className="text-xs text-slate-500">
-                    Click a row to expand explanation and resolution
-                  </span>
-                </div>
+              {/* Requirement Comparison Matrix */}
+              <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <SectionHeader
+                  title="Requirement Comparison Matrix"
+                  subtitle="Click any row to inspect resolution details and suggested fixes"
+                  actions={
+                    <span className="text-xs font-mono tabular-nums text-slate-500">
+                      {report.checks.length} rules
+                    </span>
+                  }
+                />
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500">
+                      <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         <th className="py-2.5 px-4">Tool</th>
                         <th className="py-2.5 px-4">Source Manifest</th>
                         <th className="py-2.5 px-4">Required</th>
@@ -421,10 +502,10 @@ export function ProjectCheckView({
                         <th className="py-2.5 px-4">Summary</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 text-sm">
+                    <tbody className="divide-y divide-slate-200/70 text-sm">
                       {report.checks.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-8 px-4 text-center text-slate-500">
+                          <td colSpan={6} className="py-8 px-4 text-center text-xs text-slate-500">
                             No runtime version requirements declared in supported manifest files.
                           </td>
                         </tr>
@@ -433,23 +514,26 @@ export function ProjectCheckView({
                           const isExpanded = Boolean(expandedRows[row.requirement.id]);
                           return (
                             <Fragment key={row.requirement.id}>
-                              <tr className="h-11 hover:bg-slate-50/70">
-                                <td className="py-2.5 px-4 font-medium text-slate-900">
+                              <tr className="hover:bg-slate-50/80 transition-colors">
+                                <td className="py-2.5 px-4">
                                   <div className="flex items-center gap-2">
                                     <button
                                       type="button"
                                       onClick={() => toggleRow(row.requirement.id)}
                                       aria-expanded={isExpanded}
                                       aria-label={`Explain requirement for ${row.requirement.displayName}`}
-                                      className="p-0.5 text-slate-400 hover:text-slate-700"
+                                      className="p-1 -ml-1 text-slate-400 hover:text-slate-700 rounded transition-colors"
                                     >
                                       {isExpanded ? (
-                                        <ChevronDown className="w-4 h-4" />
+                                        <ChevronDown className="w-4 h-4" aria-hidden="true" />
                                       ) : (
-                                        <ChevronRight className="w-4 h-4" />
+                                        <ChevronRight className="w-4 h-4" aria-hidden="true" />
                                       )}
                                     </button>
-                                    <span>{row.requirement.displayName}</span>
+                                    <ToolIcon toolId={row.requirement.toolId} />
+                                    <span className="text-xs font-semibold text-slate-900">
+                                      {row.requirement.displayName}
+                                    </span>
                                   </div>
                                 </td>
                                 <td className="py-2.5 px-4 font-mono text-xs text-slate-600">
@@ -469,8 +553,8 @@ export function ProjectCheckView({
                                 </td>
                               </tr>
                               {isExpanded && (
-                                <tr className="bg-slate-50/70">
-                                  <td colSpan={6} className="px-11 py-3 text-xs space-y-1.5">
+                                <tr className="bg-slate-50/80">
+                                  <td colSpan={6} className="px-12 py-3 text-xs space-y-1.5 border-t border-slate-200/60">
                                     <div className="text-slate-700">
                                       <strong className="text-slate-900">Explanation:</strong>{' '}
                                       {row.explanation}
@@ -481,8 +565,8 @@ export function ProjectCheckView({
                                       </div>
                                     )}
                                     {row.suggestedResolution && (
-                                      <div className="text-emerald-800">
-                                        <strong className="text-emerald-900">
+                                      <div className="text-emerald-800 bg-emerald-50/70 border border-emerald-200/70 rounded px-2.5 py-1.5">
+                                        <strong className="text-emerald-950">
                                           Suggested Resolution:
                                         </strong>{' '}
                                         {row.suggestedResolution}
@@ -498,7 +582,7 @@ export function ProjectCheckView({
                     </tbody>
                   </table>
                 </div>
-              </div>
+              </section>
             </div>
           ) : (
             <ProjectDependenciesPanel

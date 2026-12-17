@@ -5,11 +5,11 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Package,
   Play,
   Search,
-  ShieldAlert,
   ShieldCheck,
-  ShieldQuestion,
+  Terminal,
 } from 'lucide-react';
 import type {
   DependencyAnalysisReport,
@@ -20,6 +20,11 @@ import type {
   UpdateKind,
 } from '../DevDoctor.Core/index.ts';
 import {StatusIndicator} from './StatusIndicator.tsx';
+import {AlertBanner} from './ui/AlertBanner.tsx';
+import {ConfirmModal} from './ui/ConfirmModal.tsx';
+import {EmptyState} from './ui/EmptyState.tsx';
+import {TableSkeleton} from './ui/LoadingSkeleton.tsx';
+import {SectionHeader} from './ui/SectionHeader.tsx';
 
 export type ProjectDoctorSection =
   | 'overview'
@@ -175,30 +180,38 @@ export function ProjectDependenciesPanel({
     });
   }, [report, search, ecosystemFilter]);
 
+  const resetFilters = () => {
+    setSearch('');
+    setEcosystemFilter('all');
+    setKindFilter('all');
+    setStatusFilter('all');
+  };
+
   if (loading && !report) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg p-8 text-center text-sm text-slate-500">
-        Parsing manifests, resolving lockfile versions, and fetching package registry metadata...
-      </div>
+      <TableSkeleton
+        rows={6}
+        columns={6}
+        message="Parsing manifests, resolving lockfile versions, and fetching package registry metadata..."
+      />
     );
   }
 
   if (error && !report) {
     return (
-      <div
-        role="alert"
-        className="bg-white border border-red-200 rounded-lg p-4 text-sm text-red-700"
-      >
+      <AlertBanner tone="error" title="Dependency Analysis Error">
         {error}
-      </div>
+      </AlertBanner>
     );
   }
 
   if (!report) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg p-8 text-center text-sm text-slate-500">
-        Run a project check to inspect package dependencies, compatibility, and recommendations.
-      </div>
+      <EmptyState
+        icon={<Package className="w-5 h-5" aria-hidden="true" />}
+        title="No dependency report available"
+        description="Run a project check to inspect package dependencies, compatibility constraints, and security advisories."
+      />
     );
   }
 
@@ -217,22 +230,20 @@ export function ProjectDependenciesPanel({
           showStatusFilter
         />
 
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Dependency Inventory ({filteredDependencies.length})
-            </h3>
-            <span className="text-xs text-slate-500">
-              {report.detectedLockfiles.length > 0
+        <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <SectionHeader
+            title={`Dependency Inventory (${filteredDependencies.length})`}
+            subtitle={
+              report.detectedLockfiles.length > 0
                 ? `Lockfiles: ${report.detectedLockfiles.join(', ')}`
-                : 'No lockfiles detected — showing declared manifest versions only'}
-            </span>
-          </div>
+                : 'No lockfiles detected — showing declared manifest versions only'
+            }
+          />
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500">
+                <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="py-2.5 px-4">Package</th>
                   <th className="py-2.5 px-4">Ecosystem</th>
                   <th className="py-2.5 px-4">Declared</th>
@@ -243,11 +254,18 @@ export function ProjectDependenciesPanel({
                   <th className="py-2.5 px-4">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-slate-200/70 text-sm">
                 {filteredDependencies.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-8 px-4 text-center text-slate-500">
-                      No dependencies match the current filters.
+                    <td colSpan={8} className="py-8 px-4 text-center text-xs text-slate-500">
+                      <span>No dependencies match the current filters. </span>
+                      <button
+                        type="button"
+                        onClick={resetFilters}
+                        className="text-emerald-700 font-medium hover:underline"
+                      >
+                        Reset filters
+                      </button>
                     </td>
                   </tr>
                 ) : (
@@ -255,7 +273,7 @@ export function ProjectDependenciesPanel({
                     const isExpanded = Boolean(expandedIds[dep.id]);
                     return (
                       <Fragment key={dep.id}>
-                        <tr className="h-11 hover:bg-slate-50/70">
+                        <tr className="hover:bg-slate-50/80 transition-colors">
                           <td className="py-2.5 px-4 font-medium text-slate-900">
                             <div className="flex items-center gap-2">
                               <button
@@ -263,30 +281,36 @@ export function ProjectDependenciesPanel({
                                 onClick={() => toggleExpand(dep.id)}
                                 aria-expanded={isExpanded}
                                 aria-label={`Details for ${dep.name}`}
-                                className="p-0.5 text-slate-400 hover:text-slate-700"
+                                className="p-1 -ml-1 text-slate-400 hover:text-slate-700 rounded transition-colors"
                               >
                                 {isExpanded ? (
-                                  <ChevronDown className="w-4 h-4" />
+                                  <ChevronDown className="w-4 h-4" aria-hidden="true" />
                                 ) : (
-                                  <ChevronRight className="w-4 h-4" />
+                                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
                                 )}
                               </button>
                               <span className="font-mono text-xs">{dep.name}</span>
                             </div>
                           </td>
-                          <td className="py-2.5 px-4 text-xs text-slate-600">
-                            {dep.ecosystem === 'nodejs' ? 'Node.js' : '.NET'} ({dep.packageManager})
+                          <td className="py-2.5 px-4 text-xs text-slate-600 whitespace-nowrap">
+                            {dep.ecosystem === 'nodejs' ? 'Node.js' : '.NET'}{' '}
+                            <span className="font-mono text-slate-400">
+                              ({dep.packageManager})
+                            </span>
                           </td>
                           <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-700">
                             {dep.declaredVersion ?? '—'}
                           </td>
-                          <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-900">
+                          <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-medium text-slate-900">
                             {dep.resolvedVersion ?? '—'}
                           </td>
                           <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-800">
                             {dep.latestStableVersion ?? '—'}
                             {dep.isStale && dep.latestStableVersion && (
-                              <span className="ml-1 text-amber-700" title="Cached registry metadata">
+                              <span
+                                className="ml-1 text-amber-700"
+                                title="Cached registry metadata"
+                              >
                                 (cached)
                               </span>
                             )}
@@ -294,7 +318,7 @@ export function ProjectDependenciesPanel({
                           <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-800">
                             {dep.latestCompatibleVersion ?? 'Unknown'}
                           </td>
-                          <td className="py-2.5 px-4 text-xs text-slate-600">
+                          <td className="py-2.5 px-4 text-xs text-slate-600 whitespace-nowrap">
                             {dep.classification} · {dep.scope}
                           </td>
                           <td className="py-2.5 px-4">
@@ -302,8 +326,8 @@ export function ProjectDependenciesPanel({
                           </td>
                         </tr>
                         {isExpanded && (
-                          <tr className="bg-slate-50/70">
-                            <td colSpan={8} className="px-11 py-3 text-xs space-y-1.5">
+                          <tr className="bg-slate-50/80">
+                            <td colSpan={8} className="px-12 py-3 text-xs space-y-2 border-t border-slate-200/60">
                               <div className="flex flex-wrap gap-x-6 gap-y-1 text-slate-600">
                                 <span>
                                   <strong className="text-slate-800">Source Manifest:</strong>{' '}
@@ -335,7 +359,7 @@ export function ProjectDependenciesPanel({
                                 </div>
                               )}
                               {dep.deprecatedMessage && (
-                                <div className="text-amber-800">
+                                <div className="text-amber-900 bg-amber-50/70 border border-amber-200/80 rounded px-2.5 py-1.5">
                                   <strong>Deprecation Notice:</strong> {dep.deprecatedMessage}
                                 </div>
                               )}
@@ -349,7 +373,7 @@ export function ProjectDependenciesPanel({
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
       </div>
     );
   }
@@ -366,34 +390,34 @@ export function ProjectDependenciesPanel({
           onKindFilter={setKindFilter}
         />
 
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Outdated & Deprecated Packages ({outdatedDeps.length})
-            </h3>
-            <span className="text-xs text-slate-500">
-              {report.summary.majorUpdates} major · {report.summary.minorUpdates} minor ·{' '}
-              {report.summary.patchUpdates} patch
-            </span>
-          </div>
+        <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <SectionHeader
+            title={`Outdated & Deprecated Packages (${outdatedDeps.length})`}
+            actions={
+              <span className="text-xs font-mono tabular-nums text-slate-500">
+                {report.summary.majorUpdates} major · {report.summary.minorUpdates} minor ·{' '}
+                {report.summary.patchUpdates} patch
+              </span>
+            }
+          />
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500">
+                <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="py-2.5 px-4">Package</th>
                   <th className="py-2.5 px-4">Current</th>
                   <th className="py-2.5 px-4">Compatible Target</th>
                   <th className="py-2.5 px-4">Latest Stable</th>
                   <th className="py-2.5 px-4">Update Type</th>
                   <th className="py-2.5 px-4">Compatibility</th>
-                  <th className="py-2.5 px-4">Action</th>
+                  <th className="py-2.5 px-4 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-slate-200/70 text-sm">
                 {outdatedDeps.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 px-4 text-center text-slate-500">
+                    <td colSpan={7} className="py-8 px-4 text-center text-xs text-slate-500">
                       {report.offline && report.summary.unknownCompatibility === report.summary.total
                         ? 'No cached outdated package comparisons available offline.'
                         : 'No outdated or deprecated packages found matching current filters.'}
@@ -415,26 +439,29 @@ export function ProjectDependenciesPanel({
                           r.ecosystem === dep.ecosystem,
                       );
                     return (
-                      <tr key={dep.id} className="h-11 hover:bg-slate-50/70">
+                      <tr key={dep.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-2.5 px-4">
                           <div className="font-mono text-xs font-medium text-slate-900">
                             {dep.name}
                           </div>
-                          <div className="text-xs text-slate-500">
+                          <div className="text-[11px] text-slate-500 font-mono">
                             {dep.classification} · {dep.sourceManifest}
                           </div>
                         </td>
                         <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-700">
                           {dep.resolvedVersion ?? dep.declaredVersion ?? '—'}
                         </td>
-                        <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-medium text-emerald-700">
+                        <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-semibold text-emerald-700">
                           {dep.latestCompatibleVersion ?? 'Unknown'}
                         </td>
                         <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-800">
                           {dep.latestStableVersion ?? '—'}
                         </td>
                         <td className="py-2.5 px-4">
-                          <UpdateKindLabel kind={dep.updateKind} deprecated={Boolean(dep.deprecatedMessage)} />
+                          <UpdateKindLabel
+                            kind={dep.updateKind}
+                            deprecated={Boolean(dep.deprecatedMessage)}
+                          />
                         </td>
                         <td className="py-2.5 px-4">
                           <StatusIndicator
@@ -454,21 +481,21 @@ export function ProjectDependenciesPanel({
                             }
                           />
                         </td>
-                        <td className="py-2.5 px-4">
+                        <td className="py-2.5 px-4 text-right">
                           {matchedRec ? (
                             <button
                               type="button"
                               onClick={() => void copyCommand(dep.id, matchedRec.command)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 rounded hover:bg-slate-200 whitespace-nowrap"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-50 transition-colors whitespace-nowrap"
                             >
                               {copiedId === dep.id ? (
                                 <>
-                                  <Check className="w-3 h-3 text-emerald-600" />
+                                  <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
                                   <span>Copied</span>
                                 </>
                               ) : (
                                 <>
-                                  <Copy className="w-3 h-3" />
+                                  <Copy className="w-3 h-3" aria-hidden="true" />
                                   <span>Copy Update</span>
                                 </>
                               )}
@@ -484,7 +511,7 @@ export function ProjectDependenciesPanel({
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
       </div>
     );
   }
@@ -492,71 +519,55 @@ export function ProjectDependenciesPanel({
   if (section === 'security') {
     const isClean = report.auditStatus === 'clean';
     const isVuln = report.auditStatus === 'vulnerabilities-found';
+    const bannerTone = isClean ? 'success' : isVuln ? 'error' : 'warning';
+    const bannerTitle =
+      report.auditStatus === 'clean'
+        ? 'No Known Vulnerabilities Found'
+        : report.auditStatus === 'vulnerabilities-found'
+          ? 'Security Vulnerabilities Detected'
+          : report.auditStatus === 'incomplete-analysis'
+            ? 'Incomplete Security Analysis'
+            : 'Security Audit Unavailable';
 
     return (
       <div className="space-y-4">
-        <div
-          className={`bg-white border rounded-lg p-4 flex flex-wrap items-center justify-between gap-4 ${
-            isClean
-              ? 'border-emerald-200'
-              : isVuln
-                ? 'border-red-200'
-                : 'border-amber-200'
-          }`}
-        >
-          <div className="flex items-start gap-3">
-            {isClean ? (
-              <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-            ) : isVuln ? (
-              <ShieldAlert className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-            ) : (
-              <ShieldQuestion className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-            )}
-            <div>
-              <div className="text-sm font-semibold text-slate-900">
-                {report.auditStatus === 'clean'
-                  ? 'No Known Vulnerabilities Found'
-                  : report.auditStatus === 'vulnerabilities-found'
-                    ? 'Security Vulnerabilities Detected'
-                    : report.auditStatus === 'incomplete-analysis'
-                      ? 'Incomplete Security Analysis'
-                      : 'Security Audit Unavailable'}
-              </div>
-              <p className="text-xs text-slate-600 mt-0.5">{report.auditSummary}</p>
+        <AlertBanner
+          tone={bannerTone}
+          title={bannerTitle}
+          action={
+            <div className="text-[11px] font-mono opacity-80 whitespace-nowrap">
+              {report.auditTimestamp
+                ? `Audited ${new Date(report.auditTimestamp).toLocaleTimeString()}`
+                : 'Not scanned'}
+              {report.auditSources.length > 0 && ` · ${report.auditSources.join(', ')}`}
             </div>
-          </div>
+          }
+        >
+          {report.auditSummary}
+        </AlertBanner>
 
-          <div className="text-xs text-slate-500 font-mono">
-            {report.auditTimestamp
-              ? `Audited ${new Date(report.auditTimestamp).toLocaleTimeString()}`
-              : 'Not scanned'}
-            {report.auditSources.length > 0 && ` · ${report.auditSources.join(', ')}`}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Vulnerability Findings ({report.vulnerabilities.length})
-            </h3>
-          </div>
+        <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <SectionHeader
+            title={`Vulnerability Findings (${report.vulnerabilities.length})`}
+            subtitle="Resolved package versions matched against registry and project audit sources"
+          />
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500">
+                <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="py-2.5 px-4">Package</th>
                   <th className="py-2.5 px-4">Advisory IDs</th>
                   <th className="py-2.5 px-4">Severity</th>
                   <th className="py-2.5 px-4">Affected</th>
                   <th className="py-2.5 px-4">Vulnerable Range</th>
                   <th className="py-2.5 px-4">Patched</th>
-                  <th className="py-2.5 px-4">Scope & Source</th>
+                  <th className="py-2.5 px-4">Scope &amp; Source</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-slate-200/70 text-sm">
                 {report.vulnerabilities.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 px-4 text-center text-slate-500">
+                    <td colSpan={7} className="py-8 px-4 text-center text-xs text-slate-500">
                       {isClean
                         ? 'Zero security advisories reported for resolved dependencies.'
                         : report.auditSummary}
@@ -564,9 +575,9 @@ export function ProjectDependenciesPanel({
                   </tr>
                 ) : (
                   report.vulnerabilities.map((v) => (
-                    <tr key={v.id} className="hover:bg-slate-50/70">
+                    <tr key={v.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-2.5 px-4">
-                        <div className="font-mono text-xs font-medium text-slate-900">
+                        <div className="font-mono text-xs font-semibold text-slate-900">
                           {v.packageName}
                         </div>
                         <div className="text-xs text-slate-500">{v.title}</div>
@@ -592,12 +603,12 @@ export function ProjectDependenciesPanel({
                       <td className="py-2.5 px-4 font-mono text-xs text-slate-600">
                         {v.vulnerableRange}
                       </td>
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-medium text-emerald-700">
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-semibold text-emerald-700">
                         {v.patchedVersion ?? 'None listed'}
                       </td>
                       <td className="py-2.5 px-4 text-xs text-slate-600">
                         <div>{v.classification}</div>
-                        <div className="text-slate-400">{v.source}</div>
+                        <div className="text-slate-400 font-mono text-[11px]">{v.source}</div>
                       </td>
                     </tr>
                   ))
@@ -605,7 +616,7 @@ export function ProjectDependenciesPanel({
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
       </div>
     );
   }
@@ -622,21 +633,21 @@ export function ProjectDependenciesPanel({
           onKindFilter={setKindFilter}
         />
 
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Version Compatibility Assessment ({compatibilityDeps.length})
-            </h3>
-            <span className="text-xs text-slate-500">
-              {report.summary.compatibleUpdates} safe updates ·{' '}
-              {report.summary.unknownCompatibility} unknown compatibility
-            </span>
-          </div>
+        <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <SectionHeader
+            title={`Version Compatibility Assessment (${compatibilityDeps.length})`}
+            actions={
+              <span className="text-xs font-mono tabular-nums text-slate-500">
+                {report.summary.compatibleUpdates} safe updates ·{' '}
+                {report.summary.unknownCompatibility} unknown
+              </span>
+            }
+          />
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500">
+                <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="py-2.5 px-4">Package</th>
                   <th className="py-2.5 px-4">Declared Range</th>
                   <th className="py-2.5 px-4">Compatible Target</th>
@@ -645,23 +656,23 @@ export function ProjectDependenciesPanel({
                   <th className="py-2.5 px-4">Compatibility Reasoning</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-slate-200/70 text-sm">
                 {compatibilityDeps.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 px-4 text-center text-slate-500">
+                    <td colSpan={6} className="py-8 px-4 text-center text-xs text-slate-500">
                       No package compatibility data available for the current filters.
                     </td>
                   </tr>
                 ) : (
                   compatibilityDeps.map((dep) => (
-                    <tr key={dep.id} className="hover:bg-slate-50/70">
+                    <tr key={dep.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-2.5 px-4 font-mono text-xs font-medium text-slate-900">
                         {dep.name}
                       </td>
                       <td className="py-2.5 px-4 font-mono text-xs text-slate-700">
                         {dep.declaredVersion ?? 'Transitive (unbounded)'}
                       </td>
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-emerald-700">
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-medium text-emerald-700">
                         {dep.latestCompatibleVersion ?? 'Unknown'}
                       </td>
                       <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-700">
@@ -694,7 +705,7 @@ export function ProjectDependenciesPanel({
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
       </div>
     );
   }
@@ -702,31 +713,42 @@ export function ProjectDependenciesPanel({
   // Recommendations section
   return (
     <div className="space-y-4">
-      <div className="bg-slate-100 border border-slate-200 rounded-lg px-4 py-2.5 text-xs text-slate-700">
-        Approval-gated remediation: Commands never run automatically. Copy any command manually or click Apply Update to review and confirm execution with automatic re-verification.
-      </div>
+      <AlertBanner tone="info" title="Approval-Gated Dependency Remediation">
+        Commands never run automatically. Copy any command manually or click Apply Update to review and confirm execution with automatic re-verification.
+      </AlertBanner>
 
-      {pendingApproval && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="dep-approve-title"
-          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
-        >
-          <div className="bg-white border border-slate-200 rounded-lg max-w-lg w-full p-5 space-y-4 shadow-lg">
-            <div>
-              <h3 id="dep-approve-title" className="text-sm font-semibold text-slate-900">
-                Approve Dependency Update
-              </h3>
-              <p className="text-xs text-slate-600 mt-1">
-                Review the exact command and target directory before applying changes.
-              </p>
-            </div>
-
-            <div className="space-y-2 text-xs">
+      <ConfirmModal
+        open={Boolean(pendingApproval)}
+        titleId="dep-approve-title"
+        title="Approve Dependency Update"
+        description="Review the exact command and target directory before applying changes."
+        onClose={() => setPendingApproval(null)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setPendingApproval(null)}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => pendingApproval && void confirmAndExecute(pendingApproval)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700"
+            >
+              <Play className="w-3 h-3" aria-hidden="true" />
+              <span>Confirm &amp; Apply</span>
+            </button>
+          </>
+        }
+      >
+        {pendingApproval && (
+          <div className="space-y-3.5">
+            <div className="space-y-2 text-xs bg-slate-50 border border-slate-200/80 rounded-md p-3">
               <div className="flex justify-between gap-4">
                 <span className="text-slate-500">Package</span>
-                <span className="font-mono font-medium text-slate-900">
+                <span className="font-mono font-semibold text-slate-900">
                   {pendingApproval.packageName}
                 </span>
               </div>
@@ -746,42 +768,26 @@ export function ProjectDependenciesPanel({
               </div>
             </div>
 
-            <div className="bg-slate-900 text-slate-100 font-mono text-xs rounded-md px-3 py-2 overflow-x-auto">
-              {pendingApproval.displayCommand}
+            <div className="bg-[#12141a] text-slate-100 font-mono text-xs rounded-md px-3.5 py-2.5 overflow-x-auto flex items-center gap-2">
+              <Terminal className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>{pendingApproval.displayCommand}</span>
             </div>
 
             {pendingApproval.breakingChangeWarning && (
-              <div className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                <span>{pendingApproval.breakingChangeWarning}</span>
-              </div>
+              <AlertBanner tone="warning">
+                {pendingApproval.breakingChangeWarning}
+              </AlertBanner>
             )}
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setPendingApproval(null)}
-                className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmAndExecute(pendingApproval)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700"
-              >
-                <Play className="w-3 h-3" aria-hidden="true" />
-                <span>Confirm &amp; Apply</span>
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </ConfirmModal>
 
       {report.recommendations.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center text-sm text-slate-500">
-          No actionable dependency updates or lockfile recommendations at this time.
-        </div>
+        <EmptyState
+          icon={<ShieldCheck className="w-5 h-5 text-emerald-600" aria-hidden="true" />}
+          title="No pending dependency updates"
+          description="All inspected packages and lockfiles are aligned with current project constraints."
+        />
       ) : (
         <div className="space-y-3">
           {report.recommendations.map((rec) => {
@@ -798,10 +804,10 @@ export function ProjectDependenciesPanel({
             return (
               <div
                 key={rec.id}
-                className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5"
+                className="bg-white border border-slate-200/90 rounded-lg p-4 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-sm font-semibold text-slate-900">
                         {rec.packageName}
@@ -817,28 +823,30 @@ export function ProjectDependenciesPanel({
                         label={rec.category.toUpperCase()}
                       />
                       {rec.currentVersion && rec.recommendedVersion && (
-                        <span className="font-mono text-xs text-slate-600">
+                        <span className="font-mono tabular-nums text-xs text-slate-600">
                           {rec.currentVersion} → {rec.recommendedVersion}
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-700">{rec.explanation}</p>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      {rec.explanation}
+                    </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => void copyCommand(rec.id, rec.command)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 border border-slate-200 rounded-md hover:bg-slate-200 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
                     >
                       {copiedId === rec.id ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                           <span>Copied</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="w-3.5 h-3.5" />
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Copy Command</span>
                         </>
                       )}
@@ -849,7 +857,7 @@ export function ProjectDependenciesPanel({
                         type="button"
                         disabled={!canApply}
                         onClick={() => setPendingApproval(action)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 disabled:opacity-50 transition-colors whitespace-nowrap"
                       >
                         <Play className="w-3 h-3" aria-hidden="true" />
                         <span>
@@ -862,7 +870,7 @@ export function ProjectDependenciesPanel({
                   </div>
                 </div>
 
-                <div className="bg-slate-900 text-slate-100 font-mono text-xs rounded-md px-3 py-2 overflow-x-auto">
+                <div className="bg-[#12141a] text-slate-100 font-mono text-xs rounded-md px-3.5 py-2.5 overflow-x-auto">
                   {rec.command}
                 </div>
 
@@ -873,7 +881,7 @@ export function ProjectDependenciesPanel({
                 )}
 
                 {execState && (
-                  <div className="bg-slate-50 border border-slate-200 rounded p-2.5 space-y-1.5">
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-md p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-medium text-slate-800">{execState.message}</span>
                       <StatusIndicator
@@ -882,7 +890,9 @@ export function ProjectDependenciesPanel({
                             ? 'verified'
                             : execState.status === 'failed'
                               ? 'failed'
-                              : 'warning'
+                              : execState.status === 'running'
+                                ? 'running'
+                                : 'warning'
                         }
                         label={
                           execState.status === 'inconclusive'
@@ -892,23 +902,23 @@ export function ProjectDependenciesPanel({
                       />
                     </div>
                     {execState.logs.length > 0 && (
-                      <pre className="text-[11px] font-mono text-slate-600 max-h-28 overflow-y-auto whitespace-pre-wrap">
+                      <pre className="bg-[#12141a] text-slate-200 rounded p-2.5 text-[11px] font-mono max-h-32 overflow-y-auto whitespace-pre-wrap">
                         {execState.logs.join('\n')}
                       </pre>
                     )}
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-0.5">
                   <span>
                     <strong className="text-slate-700">Impact:</strong> {rec.expectedImpact}
                   </span>
-                  <span>Source: {rec.source}</span>
+                  <span className="font-mono text-[11px]">Source: {rec.source}</span>
                 </div>
 
                 {rec.breakingChangeWarning && (
-                  <div className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="flex items-start gap-2 text-xs text-amber-900 bg-amber-50/80 border border-amber-200 rounded-md px-3 py-2">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>{rec.breakingChangeWarning}</span>
                   </div>
                 )}
@@ -947,7 +957,7 @@ function UpdateKindLabel({kind, deprecated}: {kind: UpdateKind; deprecated: bool
       : kind === 'minor'
         ? 'text-amber-700'
         : 'text-emerald-700';
-  return <span className={`text-xs font-mono font-medium uppercase ${color}`}>{kind}</span>;
+  return <span className={`text-xs font-mono font-semibold uppercase ${color}`}>{kind}</span>;
 }
 
 function FilterBar({
@@ -972,10 +982,10 @@ function FilterBar({
   showStatusFilter?: boolean;
 }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-3 flex flex-wrap items-center gap-3">
+    <div className="bg-white border border-slate-200/90 rounded-lg p-3 flex flex-wrap items-center gap-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
       <div className="relative flex-1 min-w-[200px]">
         <Search
-          className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+          className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
           aria-hidden="true"
         />
         <input
@@ -984,7 +994,7 @@ function FilterBar({
           onChange={(e) => onSearch(e.target.value)}
           placeholder="Search packages or manifests..."
           aria-label="Search packages"
-          className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:border-emerald-600"
+          className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-md bg-slate-50/50 focus:bg-white focus:outline-none focus:border-emerald-600 transition-colors"
         />
       </div>
 
@@ -992,7 +1002,7 @@ function FilterBar({
         value={ecosystemFilter}
         onChange={(e) => onEcosystemFilter(e.target.value as 'all' | 'nodejs' | 'dotnet')}
         aria-label="Filter by ecosystem"
-        className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white text-slate-700"
+        className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white text-slate-700 focus:outline-none focus:border-emerald-600"
       >
         <option value="all">All Ecosystems</option>
         <option value="nodejs">Node.js</option>
@@ -1003,9 +1013,9 @@ function FilterBar({
         value={kindFilter}
         onChange={(e) => onKindFilter(e.target.value as 'all' | 'direct' | 'transitive')}
         aria-label="Filter by dependency classification"
-        className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white text-slate-700"
+        className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white text-slate-700 focus:outline-none focus:border-emerald-600"
       >
-        <option value="all">Direct & Transitive</option>
+        <option value="all">Direct &amp; Transitive</option>
         <option value="direct">Direct Only</option>
         <option value="transitive">Transitive Only</option>
       </select>
@@ -1015,7 +1025,7 @@ function FilterBar({
           value={statusFilter}
           onChange={(e) => onStatusFilter(e.target.value)}
           aria-label="Filter by dependency status"
-          className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white text-slate-700"
+          className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white text-slate-700 focus:outline-none focus:border-emerald-600"
         >
           <option value="all">All Statuses</option>
           <option value="outdated">Outdated</option>
