@@ -68,12 +68,21 @@ export function buildNormalizedInventory(
     const hasUnresolvedTfm = rawTfms.includes(UNRESOLVED_TFM_MARKER);
     const cleanTfms = rawTfms.filter((t) => t !== UNRESOLVED_TFM_MARKER);
 
+    const manifestDir =
+      manifestDep.manifestDir ?? dirnameFromManifest(manifestDep.sourceManifest);
+    const scopedNodeConstraint =
+      manifestDep.nodeEngineConstraint !== undefined
+        ? manifestDep.nodeEngineConstraint
+        : context.nodeEngineConstraintsByDir
+          ? (context.nodeEngineConstraintsByDir[manifestDir] ?? null)
+          : context.nodeEngineConstraint;
+
     const compat = evaluatePackageCompatibility({
       ecosystem: manifestDep.ecosystem,
       declaredVersion: manifestDep.declaredVersion,
       resolvedVersion,
       metadata: meta,
-      projectNodeConstraint: context.nodeEngineConstraint,
+      projectNodeConstraint: scopedNodeConstraint,
       projectDotnetTfms: cleanTfms,
       unresolvedVersionExpression: manifestDep.unresolvedVersionExpression,
       hasUnresolvedTargetFramework: hasUnresolvedTfm,
@@ -159,12 +168,19 @@ export function buildNormalizedInventory(
     const hasUnresolvedTfm = scopedTfms.includes(UNRESOLVED_TFM_MARKER);
     const cleanTfms = scopedTfms.filter((t) => t !== UNRESOLVED_TFM_MARKER);
 
+    const lockScopeDir = lock.workspaceDir ?? lockDir;
+    const scopedNodeConstraint = context.nodeEngineConstraintsByDir
+      ? (context.nodeEngineConstraintsByDir[lockScopeDir] ??
+          context.nodeEngineConstraintsByDir[lockDir] ??
+          null)
+      : context.nodeEngineConstraint;
+
     const compat = evaluatePackageCompatibility({
       ecosystem: lock.ecosystem,
       declaredVersion: lock.requestedVersion ?? null,
       resolvedVersion: lock.resolvedVersion,
       metadata: meta,
-      projectNodeConstraint: context.nodeEngineConstraint,
+      projectNodeConstraint: scopedNodeConstraint,
       projectDotnetTfms: cleanTfms,
       hasUnresolvedTargetFramework: hasUnresolvedTfm,
     });

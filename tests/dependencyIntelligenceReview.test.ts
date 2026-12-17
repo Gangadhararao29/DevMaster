@@ -1058,4 +1058,620 @@ describe('Dependency Intelligence Review Fixes', () => {
       ]);
     });
   });
+
+  describe('Final Review – Per-project Node.js constraints, NuGet coverage, execution verification, and multi-project .NET fallback', () => {
+    it('1. evaluates Node.js engine constraints per project/workspace without leaking root constraints into independent nested projects', async () => {
+      const fs = new FakeFileSystem('posix');
+      const repo = '/repos/scoped-node-engines';
+
+      // Root has a strict .nvmrc AND workspaces ONLY for packages/* (NOT apps/*)
+      fs.addFile(
+        `${repo}/package.json`,
+        JSON.stringify({
+          name: 'mono-root',
+          private: true,
+          workspaces: ['packages/*'],
+          engines: {node: '>=24.0.0'},
+        }),
+      );
+      fs.addFile(`${repo}/.nvmrc`, '16.0.0');
+      fs.addFile(
+        `${repo}/package-lock.json`,
+        JSON.stringify({
+          lockfileVersion: 3,
+          packages: {
+            '': {workspaces: ['packages/*']},
+            'packages/ws-child': {name: 'ws-child', dependencies: {'awesome-sdk': '^1.0.0'}},
+            'node_modules/awesome-sdk': {version: '1.4.0'},
+          },
+        }),
+      );
+
+      // Workspace child inherits root engines.node (>=24.0.0)
+      fs.addFile(
+        `${repo}/packages/ws-child/package.json`,
+        JSON.stringify({name: 'ws-child', dependencies: {'awesome-sdk': '^1.0.0'}}),
+      );
+
+      // Independent nested project 1: legacy Node 18 via .nvmrc (not in workspaces)
+      fs.addFile(
+        `${repo}/apps/legacy-node/package.json`,
+        JSON.stringify({name: 'legacy-node', dependencies: {'awesome-sdk': '^1.0.0'}}),
+      );
+      fs.addFile(`${repo}/apps/legacy-node/.nvmrc`, '18.20.0');
+      fs.addFile(
+        `${repo}/apps/legacy-node/package-lock.json`,
+        JSON.stringify({
+          lockfileVersion: 3,
+          packages: {
+            '': {dependencies: {'awesome-sdk': '^1.0.0'}},
+            'node_modules/awesome-sdk': {version: '1.4.0'},
+          },
+        }),
+      );
+
+      // Independent nested project 2: modern Node >=22.0.0 via engines.node
+      fs.addFile(
+        `${repo}/apps/modern-node/package.json`,
+        JSON.stringify({
+          name: 'modern-node',
+          engines: {node: '>=22.0.0'},
+          dependencies: {'awesome-sdk': '^1.0.0'},
+        }),
+      );
+      fs.addFile(
+        `${repo}/apps/modern-node/package-lock.json`,
+        JSON.stringify({
+          lockfileVersion: 3,
+          packages: {
+            '': {dependencies: {'awesome-sdk': '^1.0.0'}},
+            'node_modules/awesome-sdk': {version: '1.4.0'},
+          },
+        }),
+      );
+
+      // Independent nested project 3: NO engines.node and NOT a workspace member -> must NOT inherit root >=24.0.0
+      fs.addFile(
+        `${repo}/apps/no-constraint/package.json`,
+        JSON.stringify({
+          name: 'no-constraint',
+          dependencies: {'future-only-sdk': '^1.0.0'},
+        }),
+      );
+      fs.addFile(
+        `${repo}/apps/no-constraint/package-lock.json`,
+        JSON.stringify({
+          lockfileVersion: 3,
+          packages: {
+            '': {dependencies: {'future-only-sdk': '^1.0.0'}},
+            'node_modules/future-only-sdk': {version: '1.0.0'},
+          },
+        }),
+      );
+
+      const mockFetch: RegistryFetchFn = async (url) => {
+        if (url.includes('registry.npmjs.org/awesome-sdk')) {
+          return mockJsonResponse({
+            'dist-tags': {latest: '1.5.0'},
+            versions: {
+              '1.5.0': {engines: {node: '>=20.0.0'}},
+              '1.4.0': {engines: {node: '>=16.0.0'}},
+            },
+          });
+        }
+        if (url.includes('registry.npmjs.org/future-only-sdk')) {
+          return mockJsonResponse({
+            'dist-tags': {latest: '1.1.0'},
+            versions: {
+              '1.1.0': {engines: {node: '>=20.0.0 <=22.0.0'}},
+              '1.0.0': {engines: {node: '>=16.0.0'}},
+            },
+          });
+        }
+        if (url.includes('advisories/bulk')) {
+          return mockJsonResponse({});
+        }
+        return mockJsonResponse({}, 404);
+      };
+
+      const store = new SqliteStore(':memory:');
+      storesToClose.push(store);
+      const analyzer = new ProjectDependencyAnalyzer(
+        fs,
+        'linux',
+        new PackageMetadataService(store, mockFetch),
+        new SecurityAuditService(mockFetch, {store}),
+      );
+
+      const report = await analyzer.analyze(repo);
+
+      const legacyDep = report.dependencies.find(
+        (d) => d.sourceManifest === 'apps/legacy-node/package.json' && d.name === 'awesome-sdk',
+      );
+      const modernDep = report.dependencies.find(
+        (d) => d.sourceManifest === 'apps/modern-node/package.json' && d.name === 'awesome-sdk',
+      );
+      const wsChildDep = report.dependencies.find(
+        (d) => d.sourceManifest === 'packages/ws-child/package.json' && d.name === 'awesome-sdk',
+      );
+      const unconstrainedDep = report.dependencies.find(
+        (d) =>
+          d.sourceManifest === 'apps/no-constraint/package.json' && d.name === 'future-only-sdk',
+      );
+
+      // Node 18 cannot satisfy 1.5.0 (requires >=20) -> incompatible, picks 1.4.0
+      expect(legacyDep?.compatibility).toBe('incompatible');
+      expect(legacyDep?.latestCompatibleVersion).toBe('1.4.0');
+
+      // Node >=22 satisfies 1.5.0 -> compatible
+      expect(modernDep?.compatibility).toBe('compatible');
+      expect(modernDep?.latestCompatibleVersion).toBe('1.5.0');
+
+      // Workspace child inherits root >=24.0.0 -> compatible with 1.5.0
+      expect(wsChildDep?.compatibility).toBe('compatible');
+      expect(wsChildDep?.latestCompatibleVersion).toBe('1.5.0');
+
+      // Independent nested project without engines.node must NOT inherit root >=24.0.0
+      // (1.1.0 requires <=22.0.0; inheriting root >=24.0.0 would wrongly mark it incompatible)
+      expect(unconstrainedDep?.compatibility).toBe('compatible');
+      expect(unconstrainedDep?.latestCompatibleVersion).toBe('1.1.0');
+    });
+
+    it('2. detects partial NuGet advisory page failures and >16-page truncation without reporting clean or poisoning cache', async () => {
+      const fs = new FakeFileSystem('posix');
+      const repo = '/repos/nuget-coverage';
+      fs.addFile(
+        `${repo}/App.csproj`,
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.1" /></ItemGroup></Project>',
+      );
+      fs.addFile(
+        `${repo}/packages.lock.json`,
+        JSON.stringify({
+          version: 1,
+          dependencies: {
+            'net8.0': {
+              'Newtonsoft.Json': {type: 'Direct', requested: '13.0.1', resolved: '13.0.1'},
+            },
+          },
+        }),
+      );
+
+      // A. Partial page failure (page 2 fails HTTP 500) with 0 findings from surviving pages -> incomplete-analysis, NOT clean, NOT cached
+      const storeA = new SqliteStore(':memory:');
+      storesToClose.push(storeA);
+      let indexFetchesA = 0;
+      const partialFailFetch: RegistryFetchFn = async (url) => {
+        if (url.includes('flatcontainer/newtonsoft.json')) {
+          return mockJsonResponse({versions: ['13.0.1', '13.0.3']});
+        }
+        if (url.includes('vulnerability/index.json')) {
+          indexFetchesA += 1;
+          return mockJsonResponse([
+            {'@id': 'https://api.nuget.org/v3/vulnerability/page1.json'},
+            {'@id': 'https://api.nuget.org/v3/vulnerability/page2.json'},
+            {'@id': 'https://api.nuget.org/v3/vulnerability/page3.json'},
+          ]);
+        }
+        if (url.includes('page1.json')) return mockJsonResponse({});
+        if (url.includes('page2.json')) return mockJsonResponse({}, 500);
+        if (url.includes('page3.json')) return mockJsonResponse({});
+        return mockJsonResponse({}, 404);
+      };
+
+      const analyzerA = new ProjectDependencyAnalyzer(
+        fs,
+        'linux',
+        new PackageMetadataService(storeA, partialFailFetch),
+        new SecurityAuditService(partialFailFetch, {store: storeA}),
+      );
+
+      const reportA1 = await analyzerA.analyze(repo);
+      expect(reportA1.auditStatus).toBe('incomplete-analysis');
+      expect(reportA1.warnings.some((w) => w.includes('1 of 3 advisory page(s) failed'))).toBe(true);
+      expect(storeA.getFeedCache('nuget:vulnerability-map')).toBeNull();
+
+      // Verify second run doesn't skip index fetch because partial map wasn't cached
+      await analyzerA.analyze(repo);
+      expect(indexFetchesA).toBe(2);
+
+      // B. >16 advisory pages -> truncated after page 16 -> incomplete-analysis, NOT clean, NOT cached
+      const storeB = new SqliteStore(':memory:');
+      storesToClose.push(storeB);
+      const manyPages = Array.from({length: 18}, (_, i) => ({
+        '@id': `https://api.nuget.org/v3/vulnerability/page-${i + 1}.json`,
+      }));
+      const truncatedFetch: RegistryFetchFn = async (url) => {
+        if (url.includes('flatcontainer/newtonsoft.json')) {
+          return mockJsonResponse({versions: ['13.0.1', '13.0.3']});
+        }
+        if (url.includes('vulnerability/index.json')) {
+          return mockJsonResponse(manyPages);
+        }
+        if (url.includes('page-17.json') || url.includes('page-18.json')) {
+          return mockJsonResponse({
+            'newtonsoft.json': [
+              {
+                url: 'https://github.com/advisories/GHSA-5crp-9r3c-p9vr',
+                severity: 2,
+                versions: '[1.0.0, 13.0.2)',
+              },
+            ],
+          });
+        }
+        if (url.includes('vulnerability/page-')) {
+          return mockJsonResponse({});
+        }
+        return mockJsonResponse({}, 404);
+      };
+
+      const analyzerB = new ProjectDependencyAnalyzer(
+        fs,
+        'linux',
+        new PackageMetadataService(storeB, truncatedFetch),
+        new SecurityAuditService(truncatedFetch, {store: storeB}),
+      );
+
+      const reportB = await analyzerB.analyze(repo);
+      expect(reportB.auditStatus).toBe('incomplete-analysis');
+      expect(reportB.warnings.some((w) => w.includes('exceeded the 16-page scan cap'))).toBe(true);
+      expect(storeB.getFeedCache('nuget:vulnerability-map')).toBeNull();
+    });
+
+    it('3. verifies post-execution package versions and advisory clearance and marks unapplied, still-vulnerable, or unaudited outcomes as failed or inconclusive', async () => {
+      const startServer = async (options: {
+        currentLockVersion: string;
+        postExecLockVersion: string;
+        failPostAudit?: boolean;
+      }) => {
+        const fs = new FakeFileSystem('posix');
+        const repo = '/repos/verify-exec';
+        fs.addFile(
+          `${repo}/package.json`,
+          JSON.stringify({name: 'verify-exec', dependencies: {express: '^4.18.0'}}),
+        );
+        fs.addFile(
+          `${repo}/package-lock.json`,
+          JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+              '': {dependencies: {express: '^4.18.0'}},
+              'node_modules/express': {version: options.currentLockVersion},
+            },
+          }),
+        );
+
+        let phase: 'before' | 'after' = 'before';
+        const runner = new FakeProcessRunner('posix');
+        runner.register('npm', ['install', 'express@4.21.2'], () => {
+          phase = 'after';
+          fs.addFile(
+            `${repo}/package-lock.json`,
+            JSON.stringify({
+              lockfileVersion: 3,
+              packages: {
+                '': {dependencies: {express: '^4.18.0'}},
+                'node_modules/express': {version: options.postExecLockVersion},
+              },
+            }),
+          );
+          return {exitCode: 0, stdout: 'up to date in 0.2s', stderr: '', timedOut: false};
+        });
+
+        const mockFetch: RegistryFetchFn = async (url) => {
+          if (url.includes('registry.npmjs.org/express')) {
+            return mockJsonResponse({
+              'dist-tags': {latest: '4.21.2'},
+              versions: {'4.21.2': {}, '4.19.0': {}, '4.18.2': {}},
+            });
+          }
+          if (url.includes('advisories/bulk')) {
+            if (phase === 'after' && options.failPostAudit) {
+              return mockJsonResponse({}, 503);
+            }
+            return mockJsonResponse({
+              express: [
+                {
+                  id: 2001,
+                  title: 'Path Traversal in express',
+                  severity: 'high',
+                  vulnerable_versions: '<4.21.2',
+                  patched_versions: '>=4.21.2',
+                  ghsa_id: 'GHSA-rv95-896h-c2vc',
+                },
+              ],
+            });
+          }
+          return mockJsonResponse({}, 404);
+        };
+
+        const store = new SqliteStore(':memory:');
+        storesToClose.push(store);
+        const token = 'verify-token';
+        const allowedHosts = new Set<string>();
+        const allowedOrigins = new Set<string>();
+        const app = createDevDoctorApp({
+          processRunner: runner,
+          fs,
+          env: new FakeEnvironmentProvider({platform: 'linux'}),
+          registry: new FakeRegistryReader(),
+          actionExecutor: createNoopActionExecutor(),
+          store,
+          feedService: new VersionFeedService(store, async () => {
+            throw new Error('offline');
+          }),
+          packageMetadataService: new PackageMetadataService(store, mockFetch),
+          securityAuditService: new SecurityAuditService(mockFetch, {store}),
+          securityPolicy: {
+            sessionToken: token,
+            allowedHosts,
+            allowedOrigins,
+            allowDynamicLoopbackPort: false,
+          },
+        });
+
+        const server = http.createServer(app);
+        await new Promise<void>((resolve) => {
+          server.listen(0, '127.0.0.1', () => {
+            const addr = server.address();
+            const port = typeof addr === 'object' && addr ? addr.port : 0;
+            allowedHosts.add(`127.0.0.1:${port}`);
+            allowedOrigins.add(`http://127.0.0.1:${port}`);
+            resolve();
+          });
+        });
+
+        const port = (server.address() as {port: number}).port;
+        const baseUrl = `http://127.0.0.1:${port}`;
+        const analyzeRes = await fetch(`${baseUrl}/api/dependencies/analyze`, {
+          method: 'POST',
+          headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
+          body: JSON.stringify({folderPath: repo}),
+        });
+        const {executionPlan} = (await analyzeRes.json()) as {
+          executionPlan: DependencyExecutionPlan;
+        };
+        const action = executionPlan.actions.find((a) => a.packageName === 'express')!;
+
+        const execRes = await fetch(
+          `${baseUrl}/api/dependencies/plans/${executionPlan.planId}/actions/${action.actionId}/execute`,
+          {
+            method: 'POST',
+            headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
+            body: JSON.stringify({userApproved: true}),
+          },
+        );
+        const sse = await execRes.text();
+        await new Promise<void>((r) => server.close(() => r()));
+        return {sse, installations: store.listInstallations(10)};
+      };
+
+      // Case A: Process exits 0 without updating lockfile (stays 4.18.2) -> failed
+      const unchanged = await startServer({
+        currentLockVersion: '4.18.2',
+        postExecLockVersion: '4.18.2',
+      });
+      expect(unchanged.sse).toContain('"status":"failed"');
+      expect(unchanged.sse).toContain('remained 4.18.2');
+      expect(unchanged.installations[0]?.status).toBe('failed');
+
+      // Case B: Process exits 0 and bumps to 4.19.0, below 4.21.2 target & advisory persists -> failed
+      const stillVuln = await startServer({
+        currentLockVersion: '4.18.2',
+        postExecLockVersion: '4.19.0',
+      });
+      expect(stillVuln.sse).toContain('"status":"failed"');
+      expect(stillVuln.installations[0]?.status).toBe('failed');
+
+      // Case C: Process exits 0 and bumps to 4.21.2, but post-exec security audit fails -> inconclusive
+      const unaudited = await startServer({
+        currentLockVersion: '4.18.2',
+        postExecLockVersion: '4.21.2',
+        failPostAudit: true,
+      });
+      expect(unaudited.sse).toContain('"status":"inconclusive"');
+      expect(unaudited.installations[0]?.status).toBe('inconclusive');
+    });
+
+    it('4. aggregates multi-project NuGet CLI vulnerability fallback with project identity and marks partial project failures incomplete', async () => {
+      const fs = new FakeFileSystem('posix');
+      const repo = '/repos/multi-dotnet-audit';
+
+      fs.addFile(
+        `${repo}/src/Api/Api.csproj`,
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.1" /></ItemGroup></Project>',
+      );
+      fs.addFile(
+        `${repo}/src/Api/packages.lock.json`,
+        JSON.stringify({
+          version: 1,
+          dependencies: {
+            'net8.0': {
+              'Newtonsoft.Json': {type: 'Direct', requested: '13.0.1', resolved: '13.0.1'},
+            },
+          },
+        }),
+      );
+      fs.addFile(
+        `${repo}/src/Worker/Worker.fsproj`,
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="12.0.3" /></ItemGroup></Project>',
+      );
+      fs.addFile(
+        `${repo}/src/Worker/packages.lock.json`,
+        JSON.stringify({
+          version: 1,
+          dependencies: {
+            'net8.0': {
+              'Newtonsoft.Json': {type: 'Direct', requested: '12.0.3', resolved: '12.0.3'},
+            },
+          },
+        }),
+      );
+
+      // Force HTTP NuGet vulnerability index failure so dotnet CLI fallback runs
+      const mockFetch: RegistryFetchFn = async (url) => {
+        if (url.includes('flatcontainer/newtonsoft.json')) {
+          return mockJsonResponse({versions: ['13.0.3', '13.0.1', '12.0.3']});
+        }
+        return mockJsonResponse({}, 503);
+      };
+
+      const runner = new FakeProcessRunner('posix');
+      runner.register(
+        'dotnet',
+        ['list', 'src/Api/Api.csproj', 'package', '--vulnerable', '--include-transitive', '--format', 'json'],
+        {
+          exitCode: 0,
+          stderr: '',
+          timedOut: false,
+          stdout: JSON.stringify({
+            projects: [
+              {
+                path: `${repo}/src/Api/Api.csproj`,
+                frameworks: [
+                  {
+                    topLevelPackages: [
+                      {
+                        id: 'Newtonsoft.Json',
+                        resolvedVersion: '13.0.1',
+                        vulnerabilities: [
+                          {
+                            severity: 'High',
+                            advisoryurl: 'https://github.com/advisories/GHSA-5crp-9r3c-p9vr',
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      );
+      runner.register(
+        'dotnet',
+        ['list', 'src/Worker/Worker.fsproj', 'package', '--vulnerable', '--include-transitive', '--format', 'json'],
+        {
+          exitCode: 0,
+          stderr: '',
+          timedOut: false,
+          stdout: JSON.stringify({
+            projects: [
+              {
+                path: `${repo}/src/Worker/Worker.fsproj`,
+                frameworks: [
+                  {
+                    topLevelPackages: [
+                      {
+                        id: 'Newtonsoft.Json',
+                        resolvedVersion: '12.0.3',
+                        vulnerabilities: [
+                          {
+                            severity: 'High',
+                            advisoryurl: 'https://github.com/advisories/GHSA-5crp-9r3c-p9vr',
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      );
+
+      const store = new SqliteStore(':memory:');
+      storesToClose.push(store);
+      const analyzer = new ProjectDependencyAnalyzer(
+        fs,
+        'linux',
+        new PackageMetadataService(store, mockFetch),
+        new SecurityAuditService(mockFetch, {store, processRunner: runner}),
+      );
+
+      const multiReport = await analyzer.analyze(repo);
+      expect(multiReport.auditSources).toContain('dotnet list package CLI');
+      expect(multiReport.vulnerabilities).toHaveLength(2);
+      expect(multiReport.vulnerabilities.map((v) => v.sourceManifest).sort()).toEqual([
+        'src/Api/Api.csproj',
+        'src/Worker/Worker.fsproj',
+      ]);
+      expect(multiReport.recommendations.filter((r) => r.category === 'security')).toHaveLength(2);
+
+      // Solution-based repo where one project audits cleanly and the second fails/is missing -> incomplete-analysis (NEVER clean)
+      const slnRepo = '/repos/sln-partial-fail';
+      fs.addFile(
+        `${slnRepo}/App.sln`,
+        [
+          'Microsoft Visual Studio Solution File, Format Version 12.00',
+          'Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Api", "src\\Api\\Api.csproj", "{11111111-1111-1111-1111-111111111111}"',
+          'EndProject',
+          'Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "Worker", "src\\Worker\\Worker.fsproj", "{22222222-2222-2222-2222-222222222222}"',
+          'EndProject',
+        ].join('\n'),
+      );
+      fs.addFile(
+        `${slnRepo}/src/Api/Api.csproj`,
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Serilog" Version="3.1.1" /></ItemGroup></Project>',
+      );
+      fs.addFile(
+        `${slnRepo}/src/Api/packages.lock.json`,
+        JSON.stringify({
+          version: 1,
+          dependencies: {
+            'net8.0': {Serilog: {type: 'Direct', requested: '3.1.1', resolved: '3.1.1'}},
+          },
+        }),
+      );
+      fs.addFile(
+        `${slnRepo}/src/Worker/Worker.fsproj`,
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Serilog" Version="3.1.1" /></ItemGroup></Project>',
+      );
+      fs.addFile(
+        `${slnRepo}/src/Worker/packages.lock.json`,
+        JSON.stringify({
+          version: 1,
+          dependencies: {
+            'net8.0': {Serilog: {type: 'Direct', requested: '3.1.1', resolved: '3.1.1'}},
+          },
+        }),
+      );
+
+      const slnRunner = new FakeProcessRunner('posix');
+      slnRunner.register(
+        'dotnet',
+        ['list', 'App.sln', 'package', '--vulnerable', '--include-transitive', '--format', 'json'],
+        {
+          exitCode: 0,
+          stderr: '',
+          timedOut: false,
+          stdout: JSON.stringify({
+            problems: [{level: 'error', text: 'Unable to read project.assets.json for Worker.fsproj'}],
+            projects: [
+              {
+                path: `${slnRepo}/src/Api/Api.csproj`,
+                frameworks: [{topLevelPackages: []}],
+              },
+            ],
+          }),
+        },
+      );
+
+      const slnAnalyzer = new ProjectDependencyAnalyzer(
+        fs,
+        'linux',
+        new PackageMetadataService(store, async () =>
+          mockJsonResponse({versions: ['3.1.1']}),
+        ),
+        new SecurityAuditService(mockFetch, {store, processRunner: slnRunner}),
+      );
+      const slnReport = await slnAnalyzer.analyze(slnRepo);
+      expect(slnReport.auditStatus).toBe('incomplete-analysis');
+      expect(
+        slnReport.warnings.some((w) => w.includes('src/Worker/Worker.fsproj')),
+      ).toBe(true);
+    });
+  });
 });
+

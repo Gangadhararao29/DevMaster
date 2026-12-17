@@ -335,7 +335,14 @@ export function HistoryExportView({
                       {inst.targetVersion}
                     </td>
                     <td className="py-2 px-4">
-                      <StatusIndicator state={inst.status as SemanticState} />
+                      <StatusIndicator
+                        state={
+                          inst.status === 'inconclusive'
+                            ? 'warning'
+                            : (inst.status as SemanticState)
+                        }
+                        label={inst.status === 'inconclusive' ? 'Inconclusive' : undefined}
+                      />
                     </td>
                     <td className="py-2 px-4 text-xs text-slate-600 max-w-xs truncate">
                       {inst.summary}

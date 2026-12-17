@@ -95,6 +95,7 @@ export class ProjectDependencyAnalyzer {
       hasNodeLockfile,
       hasDotnetLockfile,
       nodeAuditScopes: context.nodeAuditScopes,
+      dotnetAuditTargets: context.dotnetAuditTargets,
     });
     warnings.push(...auditResult.warnings);
 

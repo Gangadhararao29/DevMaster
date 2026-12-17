@@ -38,6 +38,7 @@ export interface ParsedManifestDependency {
   readonly targetFrameworks?: readonly string[];
   readonly conditional?: boolean;
   readonly unresolvedVersionExpression?: string | null;
+  readonly nodeEngineConstraint?: string | null;
 }
 
 export interface ParsedLockfileEntry {
@@ -159,6 +160,11 @@ export interface NodeAuditScope {
   readonly lockfilePath: string | null;
 }
 
+export interface DotnetAuditTarget {
+  readonly target: string;
+  readonly coveredManifests: readonly string[];
+}
+
 export interface ProjectDependencyContext {
   readonly projectPath: string;
   readonly projectName: string;
@@ -167,10 +173,12 @@ export interface ProjectDependencyContext {
   readonly detectedLockfiles: readonly string[];
   readonly missingLockfiles: readonly string[];
   readonly nodeEngineConstraint: string | null;
+  readonly nodeEngineConstraintsByDir?: Readonly<Record<string, string>>;
   readonly dotnetTargetFrameworks: readonly string[];
   readonly manifestDependencies: readonly ParsedManifestDependency[];
   readonly lockfileEntries: readonly ParsedLockfileEntry[];
   readonly nodeAuditScopes?: readonly NodeAuditScope[];
+  readonly dotnetAuditTargets?: readonly DotnetAuditTarget[];
   readonly warnings: readonly string[];
 }
 
@@ -228,7 +236,7 @@ export interface DependencyExecutionAction {
   readonly reasonUnavailable: string | null;
   readonly breakingChangeWarning: string | null;
   readonly requiresUserApproval: true;
-  status: 'pending' | 'running' | 'verifying' | 'verified' | 'failed';
+  status: 'pending' | 'running' | 'verifying' | 'verified' | 'failed' | 'inconclusive';
   logs: string[];
 }
 

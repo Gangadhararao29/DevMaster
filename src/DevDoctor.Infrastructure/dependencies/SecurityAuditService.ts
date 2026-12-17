@@ -5,6 +5,7 @@ import {
   normalizeNpmAuditCliOutput,
   normalizeNpmBulkAdvisories,
   normalizeNuGetAdvisories,
+  type DotnetAuditTarget,
   type Ecosystem,
   type IProcessRunner,
   type NodeAuditScope,
@@ -59,6 +60,7 @@ export class SecurityAuditService {
     hasNodeLockfile?: boolean;
     hasDotnetLockfile?: boolean;
     nodeAuditScopes?: readonly NodeAuditScope[];
+    dotnetAuditTargets?: readonly DotnetAuditTarget[];
     nowIso?: string;
   }): Promise<SecurityAuditResult> {
     const {dependencies, missingLockfiles, offline} = options;
@@ -258,23 +260,32 @@ export class SecurityAuditService {
         this.processRunner &&
         options.projectFolder
       ) {
+        const effectiveTargets = resolveEffectiveDotnetTargets(
+          options.dotnetAuditTargets,
+          dotnetDeps,
+        );
         const cliFallback = await this.runReadOnlyDotnetVulnCli(
           options.projectFolder,
           dependencies,
           scannedAt,
+          effectiveTargets,
         );
-        if (cliFallback.completed) {
-          nugetResult = {
-            completed: true,
-            findings: cliFallback.findings,
-          };
+        if (cliFallback.completed || cliFallback.findings.length > 0) {
           addSource('dotnet list package CLI');
         }
+        nugetResult = {
+          completed: cliFallback.completed,
+          incompleteCoverage: cliFallback.incompleteCoverage,
+          findings: cliFallback.findings,
+          warnings: cliFallback.warnings,
+          error: cliFallback.error ?? nugetResult.error,
+        };
       } else if (nugetResult.completed) {
         addSource('NuGet advisory database');
       }
 
       findings.push(...nugetResult.findings);
+      warnings.push(...nugetResult.warnings);
       if (!nugetResult.completed && nugetResult.error) {
         warnings.push(`NuGet vulnerability audit unavailable: ${nugetResult.error}`);
       } else if (nugetResult.completed && hasUnresolvedDotnetVersions) {
@@ -286,7 +297,8 @@ export class SecurityAuditService {
         ecosystem: 'dotnet',
         completed: nugetResult.completed,
         hasMissingLockfile: hasMissingDotnetLock,
-        incompleteCoverage: hasUnresolvedDotnetVersions,
+        incompleteCoverage:
+          hasUnresolvedDotnetVersions || nugetResult.incompleteCoverage,
         error: nugetResult.error,
       });
     }
@@ -362,7 +374,13 @@ export class SecurityAuditService {
     dotnetDeps: readonly NormalizedDependency[],
     allDeps: readonly NormalizedDependency[],
     scannedAt: string,
-  ): Promise<{completed: boolean; findings: VulnerabilityFinding[]; error?: string}> {
+  ): Promise<{
+    completed: boolean;
+    incompleteCoverage: boolean;
+    findings: VulnerabilityFinding[];
+    warnings: string[];
+    error?: string;
+  }> {
     const targetNames = new Set(dotnetDeps.map((d) => d.name.toLowerCase()));
 
     // Check fresh SQLite cache of full NuGet advisory dictionary
@@ -383,7 +401,9 @@ export class SecurityAuditService {
           }
           return {
             completed: true,
+            incompleteCoverage: false,
             findings: normalizeNuGetAdvisories(matched, allDeps, scannedAt),
+            warnings: [],
           };
         } catch {
           // Proceed to live fetch if cache entry is corrupt
@@ -401,77 +421,140 @@ export class SecurityAuditService {
       if (!res.ok) {
         return {
           completed: false,
+          incompleteCoverage: true,
           findings: [],
+          warnings: [],
           error: `HTTP ${res.status} from NuGet vulnerability index`,
         };
       }
 
-      const pages = (await res.json()) as Array<{['@id']?: string; ['@name']?: string}>;
-      const pageUrls = (Array.isArray(pages) ? pages : [])
-        .map((p) => p['@id'])
+      const pages = (await res.json()) as unknown;
+      if (!Array.isArray(pages)) {
+        return {
+          completed: false,
+          incompleteCoverage: true,
+          findings: [],
+          warnings: [],
+          error: 'NuGet vulnerability index did not return an advisory page array',
+        };
+      }
+
+      const rawEntries = pages as Array<{['@id']?: unknown; ['@name']?: unknown}>;
+      const pageUrls = rawEntries
+        .map((p) => p?.['@id'])
         .filter((u): u is string => typeof u === 'string' && u.startsWith('https://'));
+      const invalidIndexEntries = rawEntries.length - pageUrls.length;
 
       if (pageUrls.length === 0) {
         return {
           completed: false,
+          incompleteCoverage: true,
           findings: [],
-          error: 'NuGet vulnerability index contained no advisory pages',
+          warnings: [],
+          error: 'NuGet vulnerability index contained no valid advisory pages',
         };
       }
+
+      const pagesToFetch = pageUrls.slice(0, MAX_NUGET_VULN_PAGES);
+      const truncatedPages = Math.max(0, pageUrls.length - pagesToFetch.length);
 
       const matchedAdvisories: Record<string, NuGetVulnerabilityRecord[]> = {};
       const fullAdvisoriesForCache: Record<string, NuGetVulnerabilityRecord[]> = {};
       let pagesFetched = 0;
+      let failedPages = 0;
 
-      for (const pageUrl of pageUrls.slice(0, MAX_NUGET_VULN_PAGES)) {
-        const pageRes = await this.fetchFn(pageUrl, {
-          method: 'GET',
-          signal: controller.signal,
-        });
-        if (!pageRes.ok) continue;
-        pagesFetched += 1;
-        const pageJson = (await pageRes.json()) as Record<
-          string,
-          readonly NuGetVulnerabilityRecord[]
-        >;
-        for (const [pkgLower, entries] of Object.entries(pageJson)) {
-          if (!Array.isArray(entries)) continue;
-          const key = pkgLower.toLowerCase();
-          fullAdvisoriesForCache[key] = [
-            ...(fullAdvisoriesForCache[key] ?? []),
-            ...entries,
-          ];
-          if (targetNames.has(key)) {
-            matchedAdvisories[key] = [
-              ...(matchedAdvisories[key] ?? []),
+      for (const pageUrl of pagesToFetch) {
+        try {
+          const pageRes = await this.fetchFn(pageUrl, {
+            method: 'GET',
+            signal: controller.signal,
+          });
+          if (!pageRes.ok) {
+            failedPages += 1;
+            continue;
+          }
+          const pageJson = (await pageRes.json()) as unknown;
+          if (!pageJson || typeof pageJson !== 'object' || Array.isArray(pageJson)) {
+            failedPages += 1;
+            continue;
+          }
+          pagesFetched += 1;
+          for (const [pkgLower, entries] of Object.entries(
+            pageJson as Record<string, readonly NuGetVulnerabilityRecord[]>,
+          )) {
+            if (!Array.isArray(entries)) continue;
+            const key = pkgLower.toLowerCase();
+            fullAdvisoriesForCache[key] = [
+              ...(fullAdvisoriesForCache[key] ?? []),
               ...entries,
             ];
+            if (targetNames.has(key)) {
+              matchedAdvisories[key] = [
+                ...(matchedAdvisories[key] ?? []),
+                ...entries,
+              ];
+            }
           }
+        } catch {
+          failedPages += 1;
         }
       }
 
       if (pagesFetched === 0) {
         return {
           completed: false,
+          incompleteCoverage: true,
           findings: [],
+          warnings: [],
           error: 'Failed to retrieve NuGet vulnerability advisory pages',
         };
       }
 
-      this.store?.saveFeedCache(
-        'nuget:vulnerability-map',
-        JSON.stringify(fullAdvisoriesForCache),
-        new Date().toISOString(),
-      );
+      const incompleteReasons: string[] = [];
+      if (failedPages > 0) {
+        incompleteReasons.push(
+          `${failedPages} of ${pagesToFetch.length} advisory page(s) failed`,
+        );
+      }
+      if (truncatedPages > 0) {
+        incompleteReasons.push(
+          `${truncatedPages} additional advisory page(s) exceeded the ${MAX_NUGET_VULN_PAGES}-page scan cap (${pageUrls.length} total)`,
+        );
+      }
+      if (invalidIndexEntries > 0) {
+        incompleteReasons.push(
+          `${invalidIndexEntries} invalid advisory index entry/entries skipped`,
+        );
+      }
+
+      const incompleteCoverage = incompleteReasons.length > 0;
+      const partialWarnings = incompleteCoverage
+        ? [
+            `NuGet advisory feed coverage is incomplete: ${incompleteReasons.join('; ')}. Clean status cannot be guaranteed.`,
+          ]
+        : [];
+
+      // Only persist the advisory cache when every expected page completed without truncation or failures
+      if (!incompleteCoverage) {
+        this.store?.saveFeedCache(
+          'nuget:vulnerability-map',
+          JSON.stringify(fullAdvisoriesForCache),
+          new Date().toISOString(),
+        );
+      }
 
       return {
         completed: true,
+        incompleteCoverage,
         findings: normalizeNuGetAdvisories(matchedAdvisories, allDeps, scannedAt),
+        warnings: partialWarnings,
       };
     } catch (error) {
       return {
         completed: false,
+        incompleteCoverage: true,
         findings: [],
+        warnings: [],
         error: error instanceof Error ? error.message : 'NuGet advisory fetch failed',
       };
     } finally {
@@ -518,27 +601,252 @@ export class SecurityAuditService {
     projectFolder: string,
     allDeps: readonly NormalizedDependency[],
     scannedAt: string,
-  ): Promise<{completed: boolean; findings: VulnerabilityFinding[]}> {
-    if (!this.processRunner) return {completed: false, findings: []};
-    const res = await this.processRunner.run({
-      executable: 'dotnet',
-      args: ['list', 'package', '--vulnerable', '--include-transitive', '--format', 'json'],
-      cwd: projectFolder,
-      timeoutMs: CLI_AUDIT_TIMEOUT_MS,
-    });
-    if (res.timedOut || !res.stdout.trim()) {
-      return {completed: false, findings: []};
-    }
-    try {
-      const parsed = JSON.parse(res.stdout) as unknown;
+    targets: readonly DotnetAuditTarget[],
+  ): Promise<{
+    completed: boolean;
+    incompleteCoverage: boolean;
+    findings: VulnerabilityFinding[];
+    warnings: string[];
+    error?: string;
+  }> {
+    if (!this.processRunner) {
       return {
-        completed: true,
-        findings: normalizeDotnetVulnerableJson(parsed, allDeps, scannedAt),
+        completed: false,
+        incompleteCoverage: true,
+        findings: [],
+        warnings: [],
+        error: 'dotnet CLI process runner unavailable',
       };
-    } catch {
-      return {completed: false, findings: []};
+    }
+
+    const aggregatedFindings: VulnerabilityFinding[] = [];
+    const seenFindingIds = new Set<string>();
+    const warnings: string[] = [];
+    let successfulRuns = 0;
+    let failedRuns = 0;
+    let incompleteCoverage = false;
+    let lastError: string | undefined;
+
+    const addFindings = (list: readonly VulnerabilityFinding[]) => {
+      for (const item of list) {
+        if (!seenFindingIds.has(item.id)) {
+          seenFindingIds.add(item.id);
+          aggregatedFindings.push(item);
+        }
+      }
+    };
+
+    const runSingleTarget = async (
+      targetPath: string,
+      expectedManifests: readonly string[],
+    ): Promise<{ok: boolean; findings: VulnerabilityFinding[]; incomplete: boolean; error?: string}> => {
+      const args = targetPath
+        ? ['list', targetPath, 'package', '--vulnerable', '--include-transitive', '--format', 'json']
+        : ['list', 'package', '--vulnerable', '--include-transitive', '--format', 'json'];
+      const res = await this.processRunner!.run({
+        executable: 'dotnet',
+        args,
+        cwd: projectFolder,
+        timeoutMs: CLI_AUDIT_TIMEOUT_MS,
+      });
+
+      if (res.timedOut || !res.stdout.trim()) {
+        return {
+          ok: false,
+          findings: [],
+          incomplete: true,
+          error:
+            res.errorMessage ||
+            res.stderr.trim() ||
+            `dotnet list ${targetPath || 'package'} returned no JSON output`,
+        };
+      }
+
+      try {
+        const parsed = JSON.parse(res.stdout) as {
+          problems?: Array<{level?: string; text?: string}>;
+          projects?: Array<{path?: string; frameworks?: unknown[]}>;
+        } | null;
+        if (!parsed || typeof parsed !== 'object') {
+          return {
+            ok: false,
+            findings: [],
+            incomplete: true,
+            error: `dotnet list ${targetPath || 'package'} returned invalid JSON payload`,
+          };
+        }
+
+        const errorProblems = (parsed.problems ?? []).filter(
+          (p) => p?.level?.toLowerCase() === 'error' || Boolean(p?.text && /unable to|restore|assets/i.test(p.text)),
+        );
+        for (const prob of errorProblems) {
+          if (prob.text) {
+            warnings.push(
+              `.NET project vulnerability audit issue (${targetPath || 'project'}): ${prob.text}`,
+            );
+          }
+        }
+
+        const targetFindings = normalizeDotnetVulnerableJson(parsed, allDeps, scannedAt, {
+          targetManifest: targetPath || undefined,
+          projectFolder,
+        });
+
+        const returnedProjects = (parsed.projects ?? [])
+          .map((p) => normalizeRelProjectPath(p?.path, projectFolder))
+          .filter((p): p is string => Boolean(p));
+
+        let missingExpected = false;
+        if (expectedManifests.length > 0 && returnedProjects.length > 0) {
+          for (const expected of expectedManifests) {
+            const normExpected = expected.replaceAll('\\', '/').toLowerCase();
+            const covered = returnedProjects.some(
+              (ret) =>
+                ret === normExpected ||
+                ret.endsWith(`/${normExpected}`) ||
+                normExpected.endsWith(`/${ret}`),
+            );
+            if (!covered) {
+              missingExpected = true;
+              warnings.push(
+                `.NET project vulnerability audit skipped or omitted ${expected}; coverage is incomplete.`,
+              );
+            }
+          }
+        } else if (expectedManifests.length > 0 && returnedProjects.length === 0 && !targetPath.toLowerCase().endsWith('.sln')) {
+          // Single-project query returned no projects array at all with nonzero/problem output
+          if (errorProblems.length > 0 || (res.exitCode !== 0 && res.exitCode !== null)) {
+            return {
+              ok: false,
+              findings: targetFindings,
+              incomplete: true,
+              error:
+                errorProblems[0]?.text ||
+                res.stderr.trim() ||
+                `dotnet list failed for ${targetPath}`,
+            };
+          }
+        }
+
+        const hasProblemError = errorProblems.length > 0;
+        const projectsWithoutFrameworks = (parsed.projects ?? []).some(
+          (p) => p?.frameworks === undefined,
+        );
+
+        return {
+          ok: true,
+          findings: targetFindings,
+          incomplete: hasProblemError || missingExpected || projectsWithoutFrameworks,
+        };
+      } catch {
+        return {
+          ok: false,
+          findings: [],
+          incomplete: true,
+          error:
+            res.stderr.trim() ||
+            `Failed to parse dotnet list JSON for ${targetPath || 'project'}`,
+        };
+      }
+    };
+
+    for (const target of targets) {
+      const outcome = await runSingleTarget(target.target, target.coveredManifests);
+      if (outcome.ok) {
+        successfulRuns += 1;
+        addFindings(outcome.findings);
+        if (outcome.incomplete) {
+          incompleteCoverage = true;
+        }
+      } else if (
+        target.target.toLowerCase().endsWith('.sln') &&
+        target.coveredManifests.length > 0
+      ) {
+        // Solution-level dotnet list failed; fall back to auditing individual .csproj/.fsproj targets
+        let anySubSucceeded = false;
+        let allSubSucceeded = true;
+        for (const manifest of target.coveredManifests) {
+          const subOutcome = await runSingleTarget(manifest, [manifest]);
+          if (subOutcome.ok) {
+            anySubSucceeded = true;
+            successfulRuns += 1;
+            addFindings(subOutcome.findings);
+            if (subOutcome.incomplete) {
+              incompleteCoverage = true;
+            }
+          } else {
+            allSubSucceeded = false;
+            failedRuns += 1;
+            incompleteCoverage = true;
+            lastError = subOutcome.error ?? lastError;
+            warnings.push(
+              `.NET project vulnerability audit failed for ${manifest}: ${subOutcome.error ?? 'unknown error'}.`,
+            );
+          }
+        }
+        if (!anySubSucceeded && !allSubSucceeded) {
+          lastError = outcome.error ?? lastError;
+        }
+      } else {
+        failedRuns += 1;
+        incompleteCoverage = true;
+        lastError = outcome.error ?? lastError;
+        if (target.target) {
+          warnings.push(
+            `.NET project vulnerability audit failed for ${target.target}: ${outcome.error ?? 'unknown error'}.`,
+          );
+        }
+      }
+    }
+
+    return {
+      completed: successfulRuns > 0,
+      incompleteCoverage: incompleteCoverage || failedRuns > 0,
+      findings: aggregatedFindings,
+      warnings,
+      error: successfulRuns === 0 ? lastError : undefined,
+    };
+  }
+}
+
+function resolveEffectiveDotnetTargets(
+  explicitTargets: readonly DotnetAuditTarget[] | undefined,
+  dotnetDeps: readonly NormalizedDependency[],
+): DotnetAuditTarget[] {
+  if (explicitTargets && explicitTargets.length > 0) {
+    return [...explicitTargets];
+  }
+  const byManifest = new Map<string, DotnetAuditTarget>();
+  for (const dep of dotnetDeps) {
+    const cleanManifest = dep.sourceManifest.split(' (')[0]?.trim() ?? '';
+    const lower = cleanManifest.toLowerCase();
+    if (
+      (lower.endsWith('.csproj') || lower.endsWith('.fsproj')) &&
+      !byManifest.has(lower)
+    ) {
+      byManifest.set(lower, {
+        target: cleanManifest,
+        coveredManifests: [cleanManifest],
+      });
     }
   }
+  if (byManifest.size > 0) {
+    return [...byManifest.values()];
+  }
+  return [{target: '', coveredManifests: []}];
+}
+
+function normalizeRelProjectPath(
+  rawPath: string | undefined,
+  projectFolder: string,
+): string | null {
+  if (!rawPath) return null;
+  const norm = rawPath.replaceAll('\\', '/').trim();
+  const rootNorm = projectFolder.replaceAll('\\', '/').replace(/\/+$/, '');
+  if (rootNorm && norm.toLowerCase().startsWith(`${rootNorm.toLowerCase()}/`)) {
+    return norm.slice(rootNorm.length + 1).toLowerCase();
+  }
+  return norm.toLowerCase();
 }
 
 function resolveEffectiveNodeScopes(

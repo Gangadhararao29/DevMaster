@@ -3,6 +3,7 @@ import {joinPath, normalizePathSeparators} from '../detection/PathResolver.ts';
 import type {
   DependencyClassification,
   DependencyScope,
+  DotnetAuditTarget,
   NodeAuditScope,
   PackageManagerKind,
   ParsedLockfileEntry,
@@ -103,6 +104,7 @@ export class ManifestDependencyParser {
     // Node.js pre-scan structures
     const packageJsonRecords: ParsedPackageJsonRecord[] = [];
     const pnpmWorkspaceGlobsByDir = new Map<string, string[]>();
+    const nodeVersionFileByDir = new Map<string, string>();
     const nodeLockfileScans: LockfilePreScan[] = [];
     const nodeLockfilesByDir = new Map<string, LockfilePreScan[]>();
 
@@ -110,6 +112,7 @@ export class ManifestDependencyParser {
     const buildPropsFiles: Array<{file: DiscoveredFile; content: string}> = [];
     const packagePropsFiles: Array<{file: DiscoveredFile; content: string}> = [];
     const dotnetProjFiles: Array<{file: DiscoveredFile; content: string}> = [];
+    const slnFiles: Array<{file: DiscoveredFile; content: string}> = [];
     const dotnetLockfileFiles: Array<{file: DiscoveredFile; content: string}> = [];
 
     // Pass 1: Read manifests and workspace configs
@@ -138,9 +141,6 @@ export class ManifestDependencyParser {
       if (lower === 'package.json') {
         const parsed = this.parsePackageJson(file, content, warnings);
         packageJsonRecords.push(parsed);
-        if (parsed.nodeEngine && !nodeEngineConstraint) {
-          nodeEngineConstraint = parsed.nodeEngine;
-        }
       } else if (lower === 'pnpm-workspace.yaml') {
         const globs = parsePnpmWorkspaceYaml(content);
         if (globs.length > 0) {
@@ -155,13 +155,16 @@ export class ManifestDependencyParser {
       } else if (lower.endsWith('.csproj') || lower.endsWith('.fsproj')) {
         packageManagersSet.add('nuget');
         dotnetProjFiles.push({file, content});
+      } else if (lower.endsWith('.sln')) {
+        packageManagersSet.add('nuget');
+        slnFiles.push({file, content});
       } else if (lower === '.nvmrc' || lower === '.node-version') {
         const line = content
           .split(/\r?\n/)
           .map((l) => l.trim())
           .find((l) => l.length > 0 && !l.startsWith('#'));
-        if (line && !nodeEngineConstraint) {
-          nodeEngineConstraint = line;
+        if (line && !nodeVersionFileByDir.has(file.directoryRel)) {
+          nodeVersionFileByDir.set(file.directoryRel, line);
         }
       }
     }
@@ -357,7 +360,32 @@ export class ManifestDependencyParser {
       }
     }
 
-    // Emit Node manifest dependencies with accurate resolved packageManager & workspaceRootDir
+    // Compute scoped Node.js engine constraints per directory (inheriting ONLY for verified workspace members)
+    const nodeEngineConstraintsByDir: Record<string, string> = {};
+    const allNodeDirs = new Set<string>([
+      ...pkgRecordByDir.keys(),
+      ...nodeVersionFileByDir.keys(),
+      ...nodeResolutionByDir.keys(),
+    ]);
+    for (const dirRel of allNodeDirs) {
+      const pkg = pkgRecordByDir.get(dirRel);
+      const res = nodeResolutionByDir.get(dirRel);
+      let constraint = pkg?.nodeEngine ?? nodeVersionFileByDir.get(dirRel) ?? null;
+      if (!constraint && res?.isWorkspaceMember) {
+        const govPkg = pkgRecordByDir.get(res.workspaceRootDir);
+        constraint =
+          govPkg?.nodeEngine ?? nodeVersionFileByDir.get(res.workspaceRootDir) ?? null;
+      }
+      if (constraint) {
+        nodeEngineConstraintsByDir[dirRel] = constraint;
+      }
+    }
+    const distinctNodeConstraints = new Set(Object.values(nodeEngineConstraintsByDir));
+    nodeEngineConstraint =
+      nodeEngineConstraintsByDir[''] ??
+      (distinctNodeConstraints.size === 1 ? [...distinctNodeConstraints][0]! : null);
+
+    // Emit Node manifest dependencies with accurate resolved packageManager, workspaceRootDir & nodeEngineConstraint
     const nodeManifestDirsWithDeps = new Set<string>();
     for (const rec of packageJsonRecords) {
       const dirRel = rec.file.directoryRel;
@@ -368,12 +396,14 @@ export class ManifestDependencyParser {
       if (rec.deps.length > 0) {
         nodeManifestDirsWithDeps.add(dirRel);
       }
+      const scopedEngine = nodeEngineConstraintsByDir[dirRel] ?? null;
       for (const dep of rec.deps) {
         manifestDependencies.push({
           ...dep,
           packageManager: res.packageManager,
           manifestDir: dirRel,
           workspaceRootDir: res.workspaceRootDir,
+          nodeEngineConstraint: scopedEngine,
         });
       }
     }
@@ -615,6 +645,32 @@ export class ManifestDependencyParser {
       }
     }
 
+    // Build .NET audit targets covering solution files and any uncovered .csproj/.fsproj files
+    const dotnetAuditTargets: DotnetAuditTarget[] = [];
+    const coveredBySln = new Set<string>();
+    for (const sln of slnFiles) {
+      const referenced = parseSolutionProjectPaths(sln.file.directoryRel, sln.content);
+      if (referenced.length > 0) {
+        for (const refPath of referenced) {
+          coveredBySln.add(refPath.toLowerCase());
+        }
+        dotnetAuditTargets.push({
+          target: sln.file.relativePath,
+          coveredManifests: referenced,
+        });
+      }
+    }
+    for (const proj of [...dotnetProjectFiles].sort((a, b) =>
+      a.relativePath.localeCompare(b.relativePath),
+    )) {
+      if (!coveredBySln.has(proj.relativePath.toLowerCase())) {
+        dotnetAuditTargets.push({
+          target: proj.relativePath,
+          coveredManifests: [proj.relativePath],
+        });
+      }
+    }
+
     const segments = normalizedRoot.split(/[\\/]+/).filter(Boolean);
     const projectName = segments[segments.length - 1] ?? normalizedRoot;
 
@@ -626,10 +682,12 @@ export class ManifestDependencyParser {
       detectedLockfiles,
       missingLockfiles,
       nodeEngineConstraint,
+      nodeEngineConstraintsByDir,
       dotnetTargetFrameworks: [...dotnetTfmSet],
       manifestDependencies,
       lockfileEntries,
       nodeAuditScopes,
+      dotnetAuditTargets,
       warnings,
     };
   }
@@ -2150,4 +2208,21 @@ function extractXmlPackageElements(
 function readXmlAttr(attrs: string, name: string): string | null {
   const regex = new RegExp(`\\b${name}\\s*=\\s*["']([^"']+)["']`, 'i');
   return regex.exec(attrs)?.[1] ?? null;
+}
+
+function parseSolutionProjectPaths(slnDirRel: string, content: string): string[] {
+  const results: string[] = [];
+  const seen = new Set<string>();
+  const regex = /Project\([^)]*\)\s*=\s*"[^"]*"\s*,\s*"([^"]+\.(?:csproj|fsproj))"\s*,/gi;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(content)) !== null) {
+    const rawRel = match[1]?.trim();
+    if (!rawRel) continue;
+    const resolved = resolveRelativeRepoPath(slnDirRel, rawRel);
+    if (resolved && !seen.has(resolved.toLowerCase())) {
+      seen.add(resolved.toLowerCase());
+      results.push(resolved);
+    }
+  }
+  return results;
 }

@@ -1,5 +1,8 @@
+import {compareSemver, parseSemver} from '../analysis/SemverMatcher.ts';
 import {joinPath} from '../detection/PathResolver.ts';
+import {compareNuGetVersion, parseNuGetVersion} from './VersionCompatibility.ts';
 import type {
+  DependencyAnalysisReport,
   DependencyExecutionAction,
   DependencyExecutionPlan,
   DependencyRecommendation,
@@ -591,4 +594,218 @@ function resolveSafeWorkingDirectory(
     valid: true,
     workingDirectory: joinPath(projectPath, segments.join('/'), platform),
   };
+}
+
+export function verifyDependencyExecutionOutcome(options: {
+  action: DependencyExecutionAction;
+  refreshedReport: DependencyAnalysisReport;
+}): {
+  status: 'verified' | 'failed' | 'inconclusive';
+  message: string;
+} {
+  const {action, refreshedReport} = options;
+
+  if (action.category === 'lockfile') {
+    const targetLock = normalizeRelForCompare(action.sourceManifest ?? action.packageName);
+    const stillMissing = refreshedReport.missingLockfiles.some(
+      (m) => normalizeRelForCompare(m) === targetLock,
+    );
+    if (stillMissing) {
+      return {
+        status: 'failed',
+        message: `Command exited cleanly, but lockfile ${targetLock} is still missing.`,
+      };
+    }
+    const nowDetected = refreshedReport.detectedLockfiles.some(
+      (l) => normalizeRelForCompare(l) === targetLock,
+    );
+    if (nowDetected) {
+      return {
+        status: 'verified',
+        message: `Generated and verified lockfile ${targetLock}.`,
+      };
+    }
+    return {
+      status: 'inconclusive',
+      message: `Command exited cleanly, but presence of ${targetLock} could not be confirmed.`,
+    };
+  }
+
+  const pkgLower = action.packageName.toLowerCase();
+  const cleanActionManifest = cleanManifestForCompare(action.sourceManifest);
+  const directMatches = refreshedReport.dependencies.filter(
+    (d) =>
+      d.ecosystem === action.ecosystem &&
+      d.name.toLowerCase() === pkgLower &&
+      (!cleanActionManifest ||
+        cleanManifestForCompare(d.sourceManifest) === cleanActionManifest),
+  );
+  const refreshedDep =
+    directMatches.find((d) => d.classification === 'direct') ?? directMatches[0];
+
+  if (!refreshedDep) {
+    return {
+      status: 'inconclusive',
+      message: `Executed ${action.displayCommand}, but ${action.packageName} was not found in the refreshed inventory for ${action.sourceManifest ?? 'the project'}.`,
+    };
+  }
+
+  const resolvedVer = refreshedDep.resolvedVersion;
+  if (resolvedVer === null) {
+    if (
+      action.targetVersion &&
+      refreshedDep.declaredVersion &&
+      refreshedDep.declaredVersion !== action.currentVersion &&
+      refreshedDep.declaredVersion.includes(action.targetVersion)
+    ) {
+      return {
+        status: 'inconclusive',
+        message: `Manifest version updated to ${refreshedDep.declaredVersion}, but no lockfile is present to verify the resolved version of ${action.packageName}.`,
+      };
+    }
+    return {
+      status: 'failed',
+      message: `Command exited cleanly, but ${action.packageName} has no resolved lockfile version matching target ${action.targetVersion ?? 'update'}.`,
+    };
+  }
+
+  if (action.targetVersion) {
+    if (
+      action.currentVersion &&
+      resolvedVer === action.currentVersion &&
+      action.currentVersion !== action.targetVersion
+    ) {
+      return {
+        status: 'failed',
+        message: `Command exited cleanly, but resolved version of ${action.packageName} remained ${resolvedVer} (expected ${action.targetVersion}).`,
+      };
+    }
+
+    const cmp = compareVersionsForVerification(resolvedVer, action.targetVersion);
+    if (cmp === null) {
+      if (resolvedVer !== action.targetVersion) {
+        return {
+          status: 'inconclusive',
+          message: `Executed ${action.displayCommand}, resolved ${action.packageName} at ${resolvedVer}, which could not be compared reliably against ${action.targetVersion}.`,
+        };
+      }
+    } else if (cmp < 0) {
+      return {
+        status: 'failed',
+        message: `Command exited cleanly, but ${action.packageName} resolved to ${resolvedVer}, below target ${action.targetVersion}.`,
+      };
+    } else if (cmp > 0 && action.category !== 'security') {
+      return {
+        status: 'failed',
+        message: `Command exited cleanly, but ${action.packageName} resolved to ${resolvedVer} instead of requested target ${action.targetVersion}.`,
+      };
+    }
+  } else if (action.currentVersion && resolvedVer === action.currentVersion) {
+    return {
+      status: 'failed',
+      message: `Command exited cleanly, but resolved version of ${action.packageName} remained ${resolvedVer}.`,
+    };
+  }
+
+  if (action.category === 'security') {
+    const remainingVulns = refreshedReport.vulnerabilities.filter((v) => {
+      if (v.ecosystem !== action.ecosystem) return false;
+      if (v.packageName.toLowerCase() !== pkgLower) return false;
+      if (v.dependencyId && v.dependencyId === refreshedDep.id) return true;
+      if (v.sourceManifest && refreshedDep.sourceManifest) {
+        return (
+          cleanManifestForCompare(v.sourceManifest) ===
+          cleanManifestForCompare(refreshedDep.sourceManifest)
+        );
+      }
+      return !action.sourceManifest || !v.sourceManifest;
+    });
+
+    if (remainingVulns.length > 0) {
+      const advLabel =
+        remainingVulns[0]!.advisoryIds.join(', ') || remainingVulns[0]!.title;
+      return {
+        status: 'failed',
+        message: `Updated ${action.packageName} to ${resolvedVer}, but security advisory (${advLabel}) still affects this dependency.`,
+      };
+    }
+
+    if (refreshedReport.auditStatus === 'scan-unavailable') {
+      return {
+        status: 'inconclusive',
+        message: `Updated ${action.packageName} to ${resolvedVer}, but the security audit was unavailable to verify advisory clearance.`,
+      };
+    }
+
+    if (hasIncompleteAuditForEcosystem(action, refreshedReport)) {
+      return {
+        status: 'inconclusive',
+        message: `Updated ${action.packageName} to ${resolvedVer}, but security audit coverage for ${action.ecosystem === 'dotnet' ? '.NET' : action.packageManager} was incomplete to confirm advisory clearance.`,
+      };
+    }
+
+    return {
+      status: 'verified',
+      message: `Updated ${action.packageName} to ${resolvedVer} and verified advisory clearance.`,
+    };
+  }
+
+  return {
+    status: 'verified',
+    message: `Updated ${action.packageName} to ${resolvedVer} and verified against refreshed manifest/lockfile.`,
+  };
+}
+
+function normalizeRelForCompare(relPath: string): string {
+  return relPath.replaceAll('\\', '/').trim().toLowerCase();
+}
+
+function cleanManifestForCompare(relPath: string | null | undefined): string {
+  if (!relPath) return '';
+  return normalizeRelForCompare(relPath.split(' (')[0] ?? relPath);
+}
+
+function compareVersionsForVerification(a: string, b: string): number | null {
+  const na = parseNuGetVersion(a);
+  const nb = parseNuGetVersion(b);
+  if (na && nb) {
+    return compareNuGetVersion(na, nb);
+  }
+  const sa = parseSemver(a);
+  const sb = parseSemver(b);
+  if (sa && sb) {
+    return compareSemver(sa, sb);
+  }
+  return a === b ? 0 : null;
+}
+
+function hasIncompleteAuditForEcosystem(
+  action: DependencyExecutionAction,
+  report: DependencyAnalysisReport,
+): boolean {
+  if (action.ecosystem === 'nodejs') {
+    const hasNodeSource = report.auditSources.some(
+      (s) => s.includes('npm') || s.includes('pnpm'),
+    );
+    if (!hasNodeSource) return true;
+    const scopeDir = dirnameFromRel(action.sourceManifest);
+    const scopeLabel = scopeDir || 'project root';
+    return report.warnings.some(
+      (w) =>
+        w.includes(`vulnerability audit unavailable for ${scopeLabel}`) ||
+        (w.includes('security audit coverage is incomplete') &&
+          report.auditSources.length === 0),
+    );
+  }
+
+  const hasDotnetSource = report.auditSources.some(
+    (s) => s.includes('NuGet') || s.includes('dotnet'),
+  );
+  if (!hasDotnetSource) return true;
+  return report.warnings.some(
+    (w) =>
+      w.includes('NuGet advisory feed coverage is incomplete') ||
+      w.includes('NuGet vulnerability audit unavailable') ||
+      w.includes('.NET project vulnerability audit'),
+  );
 }

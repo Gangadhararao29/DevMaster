@@ -27,7 +27,7 @@ export interface InstallationHistoryEntry {
   readonly toolId: string;
   readonly packageId: string;
   readonly targetVersion: string;
-  readonly status: 'verified' | 'failed' | 'cancelled';
+  readonly status: 'verified' | 'failed' | 'cancelled' | 'inconclusive';
   readonly summary: string;
   readonly logsJson: string;
 }
@@ -200,7 +200,7 @@ export class SqliteStore {
       tool_id: string;
       package_id: string;
       target_version: string;
-      status: 'verified' | 'failed' | 'cancelled';
+      status: 'verified' | 'failed' | 'cancelled' | 'inconclusive';
       summary: string;
       logs_json: string;
     }>;

@@ -884,7 +884,11 @@ export function ProjectDependenciesPanel({
                               ? 'failed'
                               : 'warning'
                         }
-                        label={execState.status.toUpperCase()}
+                        label={
+                          execState.status === 'inconclusive'
+                            ? 'INCONCLUSIVE'
+                            : execState.status.toUpperCase()
+                        }
                       />
                     </div>
                     {execState.logs.length > 0 && (

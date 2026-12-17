@@ -12,6 +12,7 @@ import {
   buildDependencyExecutionPlan,
   evaluateProfile,
   parseDevelopmentProfile,
+  verifyDependencyExecutionOutcome,
   type DependencyAnalysisReport,
   type DependencyExecutionPlan,
   type DetectionResult,
@@ -461,9 +462,13 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
           refreshMetadata: false,
         });
 
-        action.status = 'verified';
-        const verifiedMsg = `Applied ${action.displayCommand} and re-verified project dependencies.`;
-        action.logs.push(verifiedMsg);
+        const verification = verifyDependencyExecutionOutcome({
+          action,
+          refreshedReport: refreshed.report,
+        });
+
+        action.status = verification.status;
+        action.logs.push(verification.message);
 
         deps.store.insertInstallation({
           id: crypto.randomUUID(),
@@ -473,8 +478,8 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
           toolId: action.packageManager,
           packageId: action.packageName,
           targetVersion: action.targetVersion ?? 'lockfile',
-          status: 'verified',
-          summary: verifiedMsg,
+          status: verification.status,
+          summary: verification.message,
           logsJson: JSON.stringify(action.logs),
         });
 
@@ -483,8 +488,8 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
           actionId: action.actionId,
           recommendationId: action.recommendationId,
           packageName: action.packageName,
-          status: 'verified',
-          message: verifiedMsg,
+          status: verification.status,
+          message: verification.message,
           updatedReport: refreshed.report,
           updatedPlan: refreshed.executionPlan,
         });
