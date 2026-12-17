@@ -10,6 +10,7 @@ import {
   Search,
   Server,
   Terminal,
+  X,
 } from 'lucide-react';
 import type {
   DetectionResult,
@@ -39,6 +40,40 @@ interface InventoryViewProps {
 }
 
 type FilterMode = 'all' | 'installed' | 'missing' | 'attention';
+type SortMode = 'group' | 'attention' | 'name' | 'status';
+
+const TECH_GROUP_ORDER = [
+  'JavaScript & Node.js',
+  '.NET Platform',
+  'Developer Tools & Containers',
+] as const;
+
+type TechGroup = (typeof TECH_GROUP_ORDER)[number];
+
+function resolveTechGroup(toolId: string, def?: ToolDefinition): TechGroup {
+  if (
+    toolId === 'nodejs' ||
+    toolId === 'npm' ||
+    toolId === 'angular-cli' ||
+    def?.detectorKind === 'nodejs' ||
+    def?.installStrategy === 'npm-global'
+  ) {
+    return 'JavaScript & Node.js';
+  }
+  if (toolId === 'dotnet' || def?.detectorKind === 'dotnet') {
+    return '.NET Platform';
+  }
+  return 'Developer Tools & Containers';
+}
+
+function statusSortRank(det: DetectionResult): number {
+  if (det.status === 'missing') return 0;
+  if (det.status === 'unhealthy') return 1;
+  if (det.status === 'conflict') return 2;
+  if (det.status === 'unknown') return 3;
+  if (det.warnings.length > 0) return 4;
+  return 5;
+}
 
 export function InventoryView({
   detections,
@@ -53,6 +88,7 @@ export function InventoryView({
 }: InventoryViewProps) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
+  const [sortBy, setSortBy] = useState<SortMode>('group');
   const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
 
   const installedCount = detections.filter((d) => d.status === 'installed').length;
@@ -70,7 +106,7 @@ export function InventoryView({
 
   const filteredDetections = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return detections.filter((d) => {
+    const matched = detections.filter((d) => {
       if (filter === 'installed' && d.status !== 'installed') return false;
       if (filter === 'missing' && d.status !== 'missing') return false;
       if (
@@ -85,10 +121,46 @@ export function InventoryView({
         d.displayName.toLowerCase().includes(query) ||
         d.toolId.toLowerCase().includes(query) ||
         (d.activePath ?? '').toLowerCase().includes(query) ||
-        (d.installSource ?? '').toLowerCase().includes(query)
+        (d.installSource ?? '').toLowerCase().includes(query) ||
+        (d.activeVersion ?? '').toLowerCase().includes(query)
       );
     });
-  }, [detections, filter, search]);
+
+    if (sortBy === 'attention') {
+      return [...matched].sort(
+        (a, b) =>
+          statusSortRank(a) - statusSortRank(b) ||
+          a.displayName.localeCompare(b.displayName),
+      );
+    }
+    if (sortBy === 'name') {
+      return [...matched].sort((a, b) => a.displayName.localeCompare(b.displayName));
+    }
+    if (sortBy === 'status') {
+      return [...matched].sort(
+        (a, b) =>
+          a.status.localeCompare(b.status) ||
+          a.displayName.localeCompare(b.displayName),
+      );
+    }
+    return matched;
+  }, [detections, filter, search, sortBy]);
+
+  const groupedDetections = useMemo(() => {
+    const groups = new Map<TechGroup, DetectionResult[]>();
+    for (const group of TECH_GROUP_ORDER) {
+      groups.set(group, []);
+    }
+    for (const det of filteredDetections) {
+      const def = catalogue.find((c) => c.id === det.toolId);
+      const group = resolveTechGroup(det.toolId, def);
+      groups.get(group)?.push(det);
+    }
+    return TECH_GROUP_ORDER.map((group) => ({
+      group,
+      items: groups.get(group) ?? [],
+    })).filter((g) => g.items.length > 0);
+  }, [filteredDetections, catalogue]);
 
   const toggleExpand = (toolId: string) => {
     setExpandedTools((prev) => ({...prev, [toolId]: !prev[toolId]}));
@@ -293,11 +365,33 @@ export function InventoryView({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search tools, paths, sources..."
+                placeholder="Search tools, versions, paths..."
                 aria-label="Filter tools or paths"
-                className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-md bg-slate-50/50 focus:bg-white focus:outline-none focus:border-emerald-600 transition-colors"
+                className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-md bg-slate-50/50 focus:bg-white focus:outline-none focus:border-emerald-600 transition-colors"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 rounded"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              )}
             </div>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortMode)}
+              aria-label="Sort tool inventory"
+              className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white text-slate-700 focus:outline-none focus:border-emerald-600"
+            >
+              <option value="group">Group by Technology</option>
+              <option value="attention">Sort: Needs Attention</option>
+              <option value="name">Sort: Name (A–Z)</option>
+              <option value="status">Sort: Status</option>
+            </select>
 
             <div
               className="flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-md border border-slate-200/60"
@@ -357,172 +451,211 @@ export function InventoryView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="py-2.5 px-4">Tool</th>
-                  <th className="py-2.5 px-4">Status</th>
-                  <th className="py-2.5 px-4">Active Version</th>
-                  <th className="py-2.5 px-4">Source / Arch</th>
-                  <th className="py-2.5 px-4">Active Path</th>
-                  <th className="py-2.5 px-4 text-right">Action</th>
+                  <th scope="col" className="py-2.5 px-4">Tool</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Status</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Active Version</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Source / Arch</th>
+                  <th scope="col" className="py-2.5 px-4">Active Path</th>
+                  <th scope="col" className="py-2.5 px-4 text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70 text-sm">
-                {filteredDetections.map((det) => {
-                  const isExpanded = Boolean(expandedTools[det.toolId]);
-                  const def = catalogue.find((c) => c.id === det.toolId);
-                  const canExpand =
-                    det.versions.length > 0 ||
-                    det.warnings.length > 0 ||
-                    (det.installPaths?.length ?? 0) > 0;
-                  const needsRemediation =
-                    det.status === 'missing' ||
-                    det.status === 'unhealthy' ||
-                    det.status === 'conflict';
-
-                  return (
-                    <Fragment key={det.toolId}>
-                      <tr className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-2.5 px-4">
-                          <div className="flex items-center gap-2.5">
-                            {canExpand ? (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpand(det.toolId)}
-                                aria-expanded={isExpanded}
-                                aria-label={`Toggle details for ${det.displayName}`}
-                                className="p-1 -ml-1 text-slate-400 hover:text-slate-700 rounded transition-colors"
-                              >
-                                {isExpanded ? (
-                                  <ChevronDown className="w-4 h-4" aria-hidden="true" />
-                                ) : (
-                                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                                )}
-                              </button>
-                            ) : (
-                              <span className="w-5 inline-block shrink-0" />
-                            )}
-                            <ToolIcon toolId={det.toolId} />
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-slate-900">
-                                {det.displayName}
-                              </div>
-                              <div className="text-[11px] text-slate-500 font-mono truncate">
-                                {det.toolId} · {def?.wingetPackageId ?? det.detectionMethod}
-                              </div>
-                            </div>
+                {(sortBy === 'group'
+                  ? groupedDetections
+                  : [{group: null, items: filteredDetections}]
+                ).map(({group, items}) => (
+                  <Fragment key={group ?? 'flat'}>
+                    {group && (
+                      <tr className="bg-slate-50/90 border-t border-slate-200/80 first:border-t-0">
+                        <td colSpan={6} className="py-1.5 px-4">
+                          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                            <span>{group}</span>
+                            <span className="font-mono tabular-nums font-medium">
+                              {items.filter((i) => i.status === 'installed').length}/{items.length}{' '}
+                              installed
+                            </span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-4">
-                          <StatusIndicator state={det.status as SemanticState} />
-                        </td>
-                        <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-800 whitespace-nowrap">
-                          {det.activeVersion ??
-                            (det.versions[0]?.version
-                              ? `${det.versions[0].version} (off-PATH)`
-                              : '—')}
-                        </td>
-                        <td className="py-2.5 px-4 text-xs text-slate-600 font-mono whitespace-nowrap">
-                          {[det.versionManager ?? det.installSource, det.architecture]
-                            .filter(Boolean)
-                            .join(' · ') || '—'}
-                        </td>
-                        <td
-                          className="py-2.5 px-4 font-mono text-xs text-slate-600 max-w-xs truncate"
-                          title={det.activePath ?? undefined}
-                        >
-                          {det.activePath ?? '—'}
-                        </td>
-                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                          {needsRemediation ? (
-                            <button
-                              type="button"
-                              onClick={() => onPrepareToolInSetup(det.toolId)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-700 border border-emerald-200 bg-emerald-50/60 rounded hover:bg-emerald-100/70 transition-colors whitespace-nowrap"
-                            >
-                              <Download className="w-3 h-3" aria-hidden="true" />
-                              <span>
-                                {det.status === 'unhealthy'
-                                  ? 'Repair in Setup'
-                                  : 'Open in Setup'}
-                              </span>
-                            </button>
-                          ) : det.status === 'unknown' ? (
-                            <span className="text-xs text-slate-500">Investigate</span>
-                          ) : (
-                            <span className="text-xs text-slate-400">Ready</span>
-                          )}
-                        </td>
                       </tr>
+                    )}
 
-                      {isExpanded && canExpand && (
-                        <tr className="bg-slate-50/80">
-                          <td colSpan={6} className="px-12 py-3.5 space-y-3 text-xs border-t border-slate-200/60">
-                            {det.versions.length > 0 && (
-                              <div className="space-y-1.5">
-                                <div className="font-semibold text-slate-700">
-                                  Detected Installations ({det.versions.length})
-                                </div>
-                                <div className="space-y-1 font-mono tabular-nums">
-                                  {det.versions.map((v, idx) => (
-                                    <div
-                                      key={`${v.path}-${idx}`}
-                                      className="flex flex-wrap items-center gap-2 text-slate-700 bg-white border border-slate-200/80 rounded px-2.5 py-1.5"
-                                    >
-                                      <span className="font-semibold text-slate-900">
-                                        {v.runtimeName ? `${v.runtimeName} ` : ''}
-                                        {v.version}
-                                      </span>
-                                      <span className="text-slate-400" aria-hidden="true">·</span>
-                                      <span className="text-slate-500">{v.kind}</span>
-                                      {v.versionManager && (
-                                        <>
-                                          <span className="text-slate-400" aria-hidden="true">·</span>
-                                          <span className="text-slate-600">{v.versionManager}</span>
-                                        </>
-                                      )}
-                                      {v.isActive && (
-                                        <>
-                                          <span className="text-slate-400" aria-hidden="true">·</span>
-                                          <span className="text-emerald-700 font-semibold">
-                                            active
-                                          </span>
-                                        </>
-                                      )}
-                                      <span className="text-slate-400" aria-hidden="true">·</span>
-                                      <span className="text-slate-600 break-all">{v.path}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
+                    {items.map((det) => {
+                      const isExpanded = Boolean(expandedTools[det.toolId]);
+                      const def = catalogue.find((c) => c.id === det.toolId);
+                      const canExpand =
+                        det.versions.length > 0 ||
+                        det.warnings.length > 0 ||
+                        (det.installPaths?.length ?? 0) > 0;
+                      const needsRemediation =
+                        det.status === 'missing' ||
+                        det.status === 'unhealthy' ||
+                        det.status === 'conflict';
+                      const extraVersions = Math.max(0, det.versions.length - 1);
+                      const subtitle =
+                        def?.installStrategy === 'npm-global'
+                          ? 'npm global package'
+                          : def?.wingetPackageId ?? det.detectionMethod;
 
-                            {det.pathResolution && det.pathResolution.shadowedPaths.length > 0 && (
-                              <div className="text-amber-900 bg-amber-50/70 border border-amber-200/80 rounded px-3 py-2">
-                                <span className="font-semibold">Shadowed PATH binaries:</span>{' '}
-                                <span className="font-mono break-all">
-                                  {det.pathResolution.shadowedPaths.join(', ')}
-                                </span>
-                              </div>
-                            )}
-
-                            {det.warnings.length > 0 && (
-                              <div className="space-y-1">
-                                <div className="font-semibold text-amber-800">Diagnostics</div>
-                                {det.warnings.map((w, idx) => (
-                                  <div
-                                    key={idx}
-                                    className="text-amber-900 bg-amber-50/60 border border-amber-200/70 rounded px-2.5 py-1.5"
+                      return (
+                        <Fragment key={det.toolId}>
+                          <tr className="hover:bg-slate-50/80 transition-colors">
+                            <td className="py-2.5 px-4">
+                              <div className="flex items-center gap-2.5">
+                                {canExpand ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleExpand(det.toolId)}
+                                    aria-expanded={isExpanded}
+                                    aria-label={`Toggle details for ${det.displayName}`}
+                                    className="p-1 -ml-1 text-slate-400 hover:text-slate-700 rounded transition-colors"
                                   >
-                                    {w}
+                                    {isExpanded ? (
+                                      <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                                    ) : (
+                                      <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                                    )}
+                                  </button>
+                                ) : (
+                                  <span className="w-5 inline-block shrink-0" />
+                                )}
+                                <ToolIcon toolId={det.toolId} />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-slate-900">
+                                    {det.displayName}
                                   </div>
-                                ))}
+                                  <div className="text-[11px] text-slate-500 font-mono truncate">
+                                    {subtitle}
+                                  </div>
+                                </div>
                               </div>
-                            )}
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  );
-                })}
+                            </td>
+                            <td className="py-2.5 px-4 whitespace-nowrap">
+                              <StatusIndicator state={det.status as SemanticState} />
+                            </td>
+                            <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-800 whitespace-nowrap">
+                              <span>
+                                {det.activeVersion ??
+                                  (det.versions[0]?.version
+                                    ? `${det.versions[0].version} (off-PATH)`
+                                    : '—')}
+                              </span>
+                              {extraVersions > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpand(det.toolId)}
+                                  className="ml-2 text-[11px] font-sans font-medium text-emerald-700 hover:underline"
+                                >
+                                  +{extraVersions} more
+                                </button>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-4 text-xs text-slate-600 font-mono whitespace-nowrap">
+                              {[det.versionManager ?? det.installSource, det.architecture]
+                                .filter(Boolean)
+                                .join(' · ') || '—'}
+                            </td>
+                            <td
+                              className="py-2.5 px-4 font-mono text-xs text-slate-600 max-w-xs truncate"
+                              title={det.activePath ?? undefined}
+                            >
+                              {det.activePath ?? '—'}
+                            </td>
+                            <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                              {needsRemediation ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onPrepareToolInSetup(det.toolId)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-700 border border-emerald-200 bg-emerald-50/60 rounded hover:bg-emerald-100/70 transition-colors whitespace-nowrap"
+                                >
+                                  <Download className="w-3 h-3" aria-hidden="true" />
+                                  <span>
+                                    {det.status === 'unhealthy'
+                                      ? 'Repair in Setup'
+                                      : 'Open in Setup'}
+                                  </span>
+                                </button>
+                              ) : det.status === 'unknown' ? (
+                                <span className="text-xs text-slate-500">Investigate</span>
+                              ) : (
+                                <span className="text-xs text-slate-400">Ready</span>
+                              )}
+                            </td>
+                          </tr>
+
+                          {isExpanded && canExpand && (
+                            <tr className="bg-slate-50/70">
+                              <td
+                                colSpan={6}
+                                className="px-12 py-3.5 space-y-3 text-xs border-t border-slate-200/60"
+                              >
+                                {det.versions.length > 0 && (
+                                  <div className="space-y-1.5">
+                                    <div className="font-semibold text-slate-700">
+                                      Detected Installations ({det.versions.length})
+                                    </div>
+                                    <div className="divide-y divide-slate-200/70 font-mono tabular-nums">
+                                      {det.versions.map((v, idx) => (
+                                        <div
+                                          key={`${v.path}-${idx}`}
+                                          className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-slate-700"
+                                        >
+                                          <span className="font-semibold text-slate-900 min-w-[90px]">
+                                            {v.runtimeName ? `${v.runtimeName} ` : ''}
+                                            {v.version}
+                                          </span>
+                                          <span className="text-slate-500">{v.kind}</span>
+                                          {v.versionManager && (
+                                            <span className="text-slate-600">
+                                              {v.versionManager}
+                                            </span>
+                                          )}
+                                          {v.isActive && (
+                                            <span className="text-emerald-700 font-semibold font-sans">
+                                              Active on PATH
+                                            </span>
+                                          )}
+                                          <span className="text-slate-600 break-all">
+                                            {v.path}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {det.pathResolution &&
+                                  det.pathResolution.shadowedPaths.length > 0 && (
+                                    <div className="text-amber-900 bg-amber-50/80 rounded px-3 py-2">
+                                      <span className="font-semibold">
+                                        Shadowed PATH binaries ({det.pathResolution.shadowedPaths.length}):
+                                      </span>{' '}
+                                      <span className="font-mono break-all">
+                                        {det.pathResolution.shadowedPaths.join(', ')}
+                                      </span>
+                                    </div>
+                                  )}
+
+                                {det.warnings.length > 0 && (
+                                  <div className="space-y-1">
+                                    <div className="font-semibold text-amber-800">Diagnostics</div>
+                                    {det.warnings.map((w, idx) => (
+                                      <div
+                                        key={idx}
+                                        className="text-amber-900 bg-amber-50/70 rounded px-2.5 py-1.5"
+                                      >
+                                        {w}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </Fragment>
+                ))}
               </tbody>
             </table>
           </div>

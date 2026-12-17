@@ -237,6 +237,14 @@ export function SetupAssistantView({
               ? 'bg-slate-50/70'
               : 'bg-white';
 
+    const showProgress =
+      effectiveStatus === 'running' ||
+      effectiveStatus === 'verified' ||
+      effectiveStatus === 'failed' ||
+      effectiveStatus === 'cancelled';
+
+    const lastLogLine = logs.length > 0 ? logs[logs.length - 1] : null;
+
     return (
       <div key={action.actionId} className={`p-4 space-y-3 ${stateSurface}`}>
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -308,6 +316,76 @@ export function SetupAssistantView({
           </div>
         </div>
 
+        {showProgress && (
+          <div
+            className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-medium pt-0.5"
+            aria-label="Action execution stages"
+          >
+            <span className="inline-flex items-center gap-1.5 text-emerald-700">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>1. Approved</span>
+            </span>
+            <span className="text-slate-300" aria-hidden="true">→</span>
+            <span
+              className={`inline-flex items-center gap-1.5 ${
+                effectiveStatus === 'running'
+                  ? 'text-sky-700'
+                  : effectiveStatus === 'failed'
+                    ? 'text-red-700'
+                    : effectiveStatus === 'cancelled'
+                      ? 'text-slate-500'
+                      : 'text-emerald-700'
+              }`}
+            >
+              {effectiveStatus === 'running' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+              ) : effectiveStatus === 'failed' ? (
+                <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : effectiveStatus === 'cancelled' ? (
+                <Square className="w-3 h-3 shrink-0" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                2.{' '}
+                {effectiveStatus === 'running'
+                  ? 'Running Command'
+                  : effectiveStatus === 'failed'
+                    ? 'Execution Failed'
+                    : effectiveStatus === 'cancelled'
+                      ? 'Cancelled'
+                      : 'Executed'}
+              </span>
+            </span>
+            <span className="text-slate-300" aria-hidden="true">→</span>
+            <span
+              className={`inline-flex items-center gap-1.5 ${
+                effectiveStatus === 'verified'
+                  ? 'text-emerald-700'
+                  : effectiveStatus === 'failed'
+                    ? 'text-red-700'
+                    : 'text-slate-500'
+              }`}
+            >
+              {effectiveStatus === 'verified' ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                3.{' '}
+                {effectiveStatus === 'verified'
+                  ? 'Verified & Rescanned'
+                  : effectiveStatus === 'failed'
+                    ? 'Verification Failed'
+                    : effectiveStatus === 'cancelled'
+                      ? 'Skipped'
+                      : 'Awaiting Verification'}
+              </span>
+            </span>
+          </div>
+        )}
+
         <div className="bg-[#12141a] text-slate-100 rounded-md px-3.5 py-2.5 font-mono text-xs overflow-x-auto flex items-center gap-2">
           <Terminal className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
           <span>
@@ -323,10 +401,32 @@ export function SetupAssistantView({
           </ul>
         )}
 
+        {canRetry && (
+          <div
+            className={`rounded-md px-3 py-2 text-xs ${
+              effectiveStatus === 'failed'
+                ? 'bg-red-50/80 text-red-900'
+                : 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            <span className="font-semibold">
+              {effectiveStatus === 'failed' ? 'Action failed:' : 'Action cancelled:'}
+            </span>{' '}
+            {lastLogLine ?? 'No output recorded.'} Click{' '}
+            <strong className="font-semibold">Prepare Retry</strong> to reset this step for re-execution.
+          </div>
+        )}
+
         {logs.length > 0 && (
-          <pre className="bg-[#0d0f14] text-slate-200 border border-slate-800 rounded-md p-3 font-mono text-xs max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed">
-            {logs.join('\n')}
-          </pre>
+          <div className="rounded-md overflow-hidden border border-slate-800 bg-[#0d0f14]">
+            <div className="px-3 py-1.5 bg-[#161922] border-b border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <span>Execution Output</span>
+              <span className="tabular-nums">{logs.length} lines</span>
+            </div>
+            <pre className="text-slate-200 p-3 font-mono text-xs max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed">
+              {logs.join('\n')}
+            </pre>
+          </div>
         )}
       </div>
     );
@@ -417,16 +517,26 @@ export function SetupAssistantView({
               </div>
 
               {selectedTool && (
-                <div className="flex items-center gap-3 bg-slate-50 border border-slate-200/80 rounded-md px-3 py-2.5 text-xs">
+                <div className="flex items-start gap-3 bg-slate-50/90 rounded-md px-3.5 py-3 text-xs">
                   <ToolIcon toolId={selectedTool.id} />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-slate-900">
-                      {selectedTool.displayName}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900">
+                        {selectedTool.displayName}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500">
+                        {selectedTool.installStrategy === 'npm-global'
+                          ? 'Strategy: npm-global'
+                          : `WinGet: ${selectedTool.wingetPackageId}`}
+                      </span>
                     </div>
-                    <div className="font-mono text-[11px] text-slate-500 truncate">
-                      WinGet: {selectedTool.wingetPackageId} · Detector: {selectedTool.detectorKind}
-                      {selectedTool.installStrategy ? ` · ${selectedTool.installStrategy}` : ''}
+                    <div className="font-mono text-[11px] text-slate-600 truncate">
+                      Executables: {selectedTool.executables.join(', ')} · Detector:{' '}
+                      {selectedTool.detectorKind}
                     </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Leave Target Version blank for the latest stable release, or enter a specific version before checking availability or preparing a plan.
+                    </p>
                   </div>
                 </div>
               )}
@@ -528,13 +638,13 @@ export function SetupAssistantView({
             )}
 
             {editingProfile && (
-              <div className="space-y-2.5 border border-slate-200 rounded-md p-3 bg-slate-50">
+              <div className="space-y-2.5 border-t border-slate-200/80 pt-3">
                 <textarea
                   value={profileJsonEditor}
                   onChange={(e) => setProfileJsonEditor(e.target.value)}
                   rows={8}
                   aria-label="Profile JSON definition"
-                  className="w-full p-2.5 font-mono text-xs border border-slate-200 rounded bg-white focus:outline-none focus:border-emerald-600"
+                  className="w-full p-2.5 font-mono text-xs border border-slate-200 rounded bg-slate-50/50 focus:bg-white focus:outline-none focus:border-emerald-600"
                 />
                 <div className="flex items-center justify-end gap-2">
                   <button
@@ -556,8 +666,8 @@ export function SetupAssistantView({
             )}
 
             {activeProfileReport ? (
-              <div className="border border-slate-200/80 rounded-md overflow-hidden">
-                <div className="px-3.5 py-2.5 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between text-xs">
+              <div className="border-t border-slate-200/80 pt-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-900">
                     {activeProfileReport.profile.name}{' '}
                     <span className="font-mono text-slate-500 font-normal">
@@ -574,7 +684,7 @@ export function SetupAssistantView({
                   {activeProfileReport.checks.map((c) => (
                     <div
                       key={c.rule.toolId}
-                      className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <StatusIndicator state={c.status as SemanticState} />
@@ -590,7 +700,7 @@ export function SetupAssistantView({
               </div>
             ) : (
               !editingProfile && (
-                <div className="border border-dashed border-slate-200 rounded-md p-4 text-xs text-slate-500 text-center">
+                <div className="border-t border-slate-200/70 pt-4 text-xs text-slate-500 text-center">
                   Select a profile and click Validate Profile to compare required tools against your workstation.
                 </div>
               )

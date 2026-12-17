@@ -1,6 +1,8 @@
-import {useMemo, useState} from 'react';
+import {Fragment, useMemo, useState} from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   Eye,
@@ -33,6 +35,50 @@ interface HistoryExportViewProps {
   readonly onExportReport: (format: 'json' | 'markdown') => Promise<ExportFileResponse>;
 }
 
+type DiffKind = 'added' | 'removed' | 'updated' | 'unchanged';
+
+interface ScanToolSnapshot {
+  toolId: string;
+  displayName: string;
+  status: string;
+  activeVersion: string | null;
+}
+
+interface ComparisonRow {
+  toolId: string;
+  displayName: string;
+  before: string;
+  after: string;
+  kind: DiffKind;
+}
+
+function summarizeScanPayload(entry: ScanHistoryEntry): string[] {
+  try {
+    const parsed = JSON.parse(entry.payloadJson) as Record<string, unknown>;
+    const lines: string[] = [];
+    if (Array.isArray(parsed.detections)) {
+      const detections = parsed.detections as ScanToolSnapshot[];
+      const installed = detections.filter((d) => d.status === 'installed').length;
+      const missing = detections.filter((d) => d.status === 'missing').length;
+      lines.push(
+        `Scanned ${detections.length} tools (${installed} installed, ${missing} missing)`,
+      );
+    }
+    if (typeof parsed.projectPath === 'string') {
+      lines.push(`Project path: ${parsed.projectPath}`);
+    }
+    if (Array.isArray(parsed.technologies) && parsed.technologies.length > 0) {
+      lines.push(`Technologies: ${(parsed.technologies as string[]).join(', ')}`);
+    }
+    if (Array.isArray(parsed.checks)) {
+      lines.push(`Checks evaluated: ${parsed.checks.length}`);
+    }
+    return lines;
+  } catch {
+    return [];
+  }
+}
+
 export function HistoryExportView({
   history,
   installations,
@@ -45,10 +91,23 @@ export function HistoryExportView({
   const [copiedPreview, setCopiedPreview] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<[string, string]>(['', '']);
+  const [onlyShowChanges, setOnlyShowChanges] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<
+    'all' | 'machine-scan' | 'project-check' | 'profile-check'
+  >('all');
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
 
   const machineScans = useMemo(
     () => history.filter((h) => h.kind === 'machine-scan'),
     [history],
+  );
+
+  const filteredHistory = useMemo(
+    () =>
+      historyFilter === 'all'
+        ? history
+        : history.filter((entry) => entry.kind === historyFilter),
+    [history, historyFilter],
   );
 
   const comparison = useMemo(() => {
@@ -59,34 +118,81 @@ export function HistoryExportView({
 
     try {
       const leftPayload = JSON.parse(left.payloadJson) as {
-        detections?: Array<{
-          toolId: string;
-          displayName: string;
-          status: string;
-          activeVersion: string | null;
-        }>;
+        detections?: ScanToolSnapshot[];
       };
       const rightPayload = JSON.parse(right.payloadJson) as {
-        detections?: Array<{
-          toolId: string;
-          displayName: string;
-          status: string;
-          activeVersion: string | null;
-        }>;
+        detections?: ScanToolSnapshot[];
       };
       const leftList = leftPayload.detections ?? [];
       const rightList = rightPayload.detections ?? [];
-      return leftList.map((item) => {
-        const match = rightList.find((r) => r.toolId === item.toolId);
+
+      const leftMap = new Map(leftList.map((item) => [item.toolId, item]));
+      const rightMap = new Map(rightList.map((item) => [item.toolId, item]));
+      const allToolIds = Array.from(new Set([...leftMap.keys(), ...rightMap.keys()]));
+
+      const kindOrder: Record<DiffKind, number> = {
+        added: 0,
+        removed: 1,
+        updated: 2,
+        unchanged: 3,
+      };
+
+      const rows: ComparisonRow[] = allToolIds.map((toolId) => {
+        const beforeItem = leftMap.get(toolId);
+        const afterItem = rightMap.get(toolId);
+        const displayName =
+          afterItem?.displayName ?? beforeItem?.displayName ?? toolId;
+
+        if (!beforeItem && afterItem) {
+          return {
+            toolId,
+            displayName,
+            before: 'Not present',
+            after: `${afterItem.status} (${afterItem.activeVersion ?? '—'})`,
+            kind: 'added',
+          };
+        }
+
+        if (beforeItem && !afterItem) {
+          return {
+            toolId,
+            displayName,
+            before: `${beforeItem.status} (${beforeItem.activeVersion ?? '—'})`,
+            after: 'Not present',
+            kind: 'removed',
+          };
+        }
+
+        const leftItem = beforeItem!;
+        const rightItem = afterItem!;
+        const changed =
+          leftItem.status !== rightItem.status ||
+          leftItem.activeVersion !== rightItem.activeVersion;
+
         return {
-          toolId: item.toolId,
-          displayName: item.displayName,
-          before: `${item.status} (${item.activeVersion ?? '—'})`,
-          after: match ? `${match.status} (${match.activeVersion ?? '—'})` : '—',
-          changed:
-            item.status !== match?.status || item.activeVersion !== match?.activeVersion,
+          toolId,
+          displayName,
+          before: `${leftItem.status} (${leftItem.activeVersion ?? '—'})`,
+          after: `${rightItem.status} (${rightItem.activeVersion ?? '—'})`,
+          kind: changed ? 'updated' : 'unchanged',
         };
       });
+
+      rows.sort(
+        (a, b) =>
+          kindOrder[a.kind] - kindOrder[b.kind] ||
+          a.displayName.localeCompare(b.displayName),
+      );
+
+      return {
+        rows,
+        counts: {
+          added: rows.filter((r) => r.kind === 'added').length,
+          removed: rows.filter((r) => r.kind === 'removed').length,
+          updated: rows.filter((r) => r.kind === 'updated').length,
+          unchanged: rows.filter((r) => r.kind === 'unchanged').length,
+        },
+      };
     } catch {
       return null;
     }
@@ -303,7 +409,7 @@ export function HistoryExportView({
         <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <SectionHeader
             title="Historical Scan Comparison"
-            subtitle="Compare tool statuses and active versions between two saved workstation snapshots"
+            subtitle="Compare tools added, removed, updated, or unchanged between two workstation snapshots"
             actions={
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <GitCompare className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
@@ -311,7 +417,7 @@ export function HistoryExportView({
                   aria-label="Baseline scan"
                   value={compareIds[0]}
                   onChange={(e) => setCompareIds([e.target.value, compareIds[1]])}
-                  className="px-2.5 py-1 border border-slate-200 rounded-md bg-white font-mono text-xs focus:outline-none focus:border-emerald-600"
+                  className="px-2.5 py-1 border border-slate-200 rounded-md bg-white font-mono text-xs focus:outline-none focus:border-emerald-600 max-w-[230px]"
                 >
                   <option value="">Baseline scan...</option>
                   {machineScans.map((s) => (
@@ -325,7 +431,7 @@ export function HistoryExportView({
                   aria-label="Comparison scan"
                   value={compareIds[1]}
                   onChange={(e) => setCompareIds([compareIds[0], e.target.value])}
-                  className="px-2.5 py-1 border border-slate-200 rounded-md bg-white font-mono text-xs focus:outline-none focus:border-emerald-600"
+                  className="px-2.5 py-1 border border-slate-200 rounded-md bg-white font-mono text-xs focus:outline-none focus:border-emerald-600 max-w-[230px]"
                 >
                   <option value="">Target scan...</option>
                   {machineScans.map((s) => (
@@ -334,47 +440,111 @@ export function HistoryExportView({
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => setCompareIds([machineScans[1].id, machineScans[0].id])}
+                  className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
+                >
+                  Latest 2
+                </button>
               </div>
             }
           />
 
           {comparison ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-2.5 px-4">Tool</th>
-                    <th className="py-2.5 px-4">Baseline</th>
-                    <th className="py-2.5 px-4">Comparison</th>
-                    <th className="py-2.5 px-4 text-right">Diff</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/70 font-mono">
-                  {comparison.map((row) => (
-                    <tr
-                      key={row.toolId}
-                      className={row.changed ? 'bg-amber-50/50' : 'hover:bg-slate-50/70'}
-                    >
-                      <td className="py-2 px-4 font-sans font-semibold text-slate-900">
-                        {row.displayName}
-                      </td>
-                      <td className="py-2 px-4 text-slate-600">{row.before}</td>
-                      <td className="py-2 px-4 text-slate-900">{row.after}</td>
-                      <td className="py-2 px-4 text-right font-sans">
-                        {row.changed ? (
-                          <StatusIndicator state="warning" label="Changed" />
-                        ) : (
-                          <span className="text-slate-400">Unchanged</span>
-                        )}
-                      </td>
+            <div>
+              <div className="px-4 py-2.5 bg-slate-50/70 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums">
+                  <span className="text-emerald-700 font-semibold">
+                    +{comparison.counts.added} added
+                  </span>
+                  <span className="text-red-700 font-semibold">
+                    -{comparison.counts.removed} removed
+                  </span>
+                  <span className="text-amber-700 font-semibold">
+                    ~{comparison.counts.updated} updated
+                  </span>
+                  <span className="text-slate-500">
+                    {comparison.counts.unchanged} unchanged
+                  </span>
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 select-none">
+                  <input
+                    type="checkbox"
+                    checked={onlyShowChanges}
+                    onChange={(e) => setOnlyShowChanges(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                  />
+                  <span>Show changes only</span>
+                </label>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th scope="col" className="py-2.5 px-4">Tool</th>
+                      <th scope="col" className="py-2.5 px-4">Baseline</th>
+                      <th scope="col" className="py-2.5 px-4">Comparison</th>
+                      <th scope="col" className="py-2.5 px-4 text-right whitespace-nowrap">Diff</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/70 font-mono">
+                    {comparison.rows
+                      .filter((r) => !onlyShowChanges || r.kind !== 'unchanged')
+                      .map((row) => {
+                        const rowTint =
+                          row.kind === 'added'
+                            ? 'bg-emerald-50/35'
+                            : row.kind === 'removed'
+                              ? 'bg-red-50/35'
+                              : row.kind === 'updated'
+                                ? 'bg-amber-50/45'
+                                : 'hover:bg-slate-50/70';
+
+                        return (
+                          <tr key={row.toolId} className={rowTint}>
+                            <td className="py-2.5 px-4 font-sans font-semibold text-slate-900">
+                              <div className="flex items-center gap-2">
+                                <ToolIcon toolId={row.toolId} />
+                                <span>{row.displayName}</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-4 text-slate-600">{row.before}</td>
+                            <td className="py-2.5 px-4 text-slate-900">{row.after}</td>
+                            <td className="py-2.5 px-4 text-right font-sans whitespace-nowrap">
+                              {row.kind === 'added' ? (
+                                <StatusIndicator state="installed" label="Added" />
+                              ) : row.kind === 'removed' ? (
+                                <StatusIndicator state="missing" label="Removed" />
+                              ) : row.kind === 'updated' ? (
+                                <StatusIndicator state="warning" label="Updated" />
+                              ) : (
+                                <span className="text-slate-400">Unchanged</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    {onlyShowChanges &&
+                      comparison.rows.every((r) => r.kind === 'unchanged') && (
+                        <tr>
+                          <td
+                            colSpan={4}
+                            className="py-6 px-4 text-center font-sans text-xs text-slate-500"
+                          >
+                            No tool status or version differences detected between the selected scans.
+                          </td>
+                        </tr>
+                      )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : (
             <div className="px-4 py-6 text-center text-xs text-slate-500">
-              Choose a baseline and comparison scan above to inspect version and status changes.
+              Choose a baseline and comparison scan above—or click <strong className="font-medium text-slate-700">Latest 2</strong>—to inspect added, removed, updated, and unchanged tools.
             </div>
           )}
         </section>
@@ -405,12 +575,12 @@ export function HistoryExportView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="py-2.5 px-4">Timestamp</th>
-                  <th className="py-2.5 px-4">Tool</th>
-                  <th className="py-2.5 px-4">Package</th>
-                  <th className="py-2.5 px-4">Target</th>
-                  <th className="py-2.5 px-4">Status</th>
-                  <th className="py-2.5 px-4">Summary</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Timestamp</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Tool</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Package</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Target</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Status</th>
+                  <th scope="col" className="py-2.5 px-4">Summary</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70 text-sm">
@@ -419,7 +589,7 @@ export function HistoryExportView({
                     <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
                       {new Date(inst.executedAt).toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-4">
+                    <td className="py-2.5 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         <ToolIcon toolId={inst.toolId} />
                         <span className="text-xs font-semibold text-slate-900">
@@ -427,13 +597,13 @@ export function HistoryExportView({
                         </span>
                       </div>
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-xs text-slate-600">
+                    <td className="py-2.5 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
                       {inst.packageId}
                     </td>
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-700">
+                    <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
                       {inst.targetVersion}
                     </td>
-                    <td className="py-2.5 px-4">
+                    <td className="py-2.5 px-4 whitespace-nowrap">
                       <StatusIndicator
                         state={
                           inst.status === 'inconclusive'
@@ -443,10 +613,7 @@ export function HistoryExportView({
                         label={inst.status === 'inconclusive' ? 'Inconclusive' : undefined}
                       />
                     </td>
-                    <td
-                      className="py-2.5 px-4 text-xs text-slate-600 max-w-xs truncate"
-                      title={inst.summary}
-                    >
+                    <td className="py-2.5 px-4 text-xs text-slate-600 leading-relaxed min-w-[220px]">
                       {inst.summary}
                     </td>
                   </tr>
@@ -466,18 +633,43 @@ export function HistoryExportView({
             title="Local Scan & Check History"
             subtitle="Persisted workstation scans, project inspections, and profile checks"
             actions={
-              <span className="text-xs font-mono tabular-nums text-slate-500">
-                {history.length} records
-              </span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <select
+                  aria-label="Filter history by check type"
+                  value={historyFilter}
+                  onChange={(e) =>
+                    setHistoryFilter(
+                      e.target.value as
+                        | 'all'
+                        | 'machine-scan'
+                        | 'project-check'
+                        | 'profile-check',
+                    )
+                  }
+                  className="px-2.5 py-1 text-xs border border-slate-200 rounded-md bg-white text-slate-700 focus:outline-none focus:border-emerald-600"
+                >
+                  <option value="all">All Types ({history.length})</option>
+                  <option value="machine-scan">Machine Scans</option>
+                  <option value="project-check">Project Checks</option>
+                  <option value="profile-check">Profile Checks</option>
+                </select>
+                <span className="text-xs font-mono tabular-nums text-slate-500">
+                  {filteredHistory.length} records
+                </span>
+              </div>
             }
           />
 
-          {history.length === 0 ? (
+          {filteredHistory.length === 0 ? (
             <div className="p-6">
               <EmptyState
                 icon={<History className="w-5 h-5" aria-hidden="true" />}
-                title="No scans recorded yet"
-                description="Run a Quick Scan or Project Doctor check to populate local history."
+                title="No matching scan records"
+                description={
+                  history.length === 0
+                    ? 'Run a Quick Scan or Project Doctor check to populate local history.'
+                    : 'No recorded entries match the selected scan type filter.'
+                }
               />
             </div>
           ) : (
@@ -485,44 +677,93 @@ export function HistoryExportView({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-2.5 px-4">Timestamp</th>
-                    <th className="py-2.5 px-4">Type</th>
-                    <th className="py-2.5 px-4">Target</th>
-                    <th className="py-2.5 px-4">Summary</th>
-                    <th className="py-2.5 px-4">Result</th>
+                    <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Timestamp</th>
+                    <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Type</th>
+                    <th scope="col" className="py-2.5 px-4">Target</th>
+                    <th scope="col" className="py-2.5 px-4">Summary</th>
+                    <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Result</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/70 text-sm">
-                  {history.map((entry) => (
-                    <tr key={entry.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
-                        {new Date(entry.scannedAt).toLocaleString()}
-                      </td>
-                      <td className="py-2.5 px-4 text-xs font-medium text-slate-700 whitespace-nowrap">
-                        {entry.kind === 'project-check'
-                          ? 'Project Check'
-                          : entry.kind === 'profile-check'
-                            ? 'Profile Check'
-                            : 'Machine Scan'}
-                      </td>
-                      <td
-                        className="py-2.5 px-4 font-mono text-xs text-slate-700 max-w-xs truncate"
-                        title={entry.projectName ?? 'Workstation'}
-                      >
-                        {entry.projectName ?? 'Workstation'}
-                      </td>
-                      <td className="py-2.5 px-4 text-xs text-slate-600">{entry.summary}</td>
-                      <td className="py-2.5 px-4">
-                        {entry.ready === null ? (
-                          <StatusIndicator state="installed" label="Scanned" />
-                        ) : entry.ready ? (
-                          <StatusIndicator state="satisfied" label="Ready" />
-                        ) : (
-                          <StatusIndicator state="mismatch" label="Needs Fixes" />
+                  {filteredHistory.map((entry) => {
+                    const details = summarizeScanPayload(entry);
+                    const isExpanded = Boolean(expandedHistoryIds[entry.id]);
+
+                    return (
+                      <Fragment key={entry.id}>
+                        <tr className="hover:bg-slate-50/80 transition-colors">
+                          <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              {details.length > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedHistoryIds((prev) => ({
+                                      ...prev,
+                                      [entry.id]: !prev[entry.id],
+                                    }))
+                                  }
+                                  aria-expanded={isExpanded}
+                                  aria-label={`Toggle details for ${entry.kind} at ${new Date(
+                                    entry.scannedAt,
+                                  ).toLocaleString()}`}
+                                  className="p-0.5 -ml-1 text-slate-400 hover:text-slate-700 rounded transition-colors"
+                                >
+                                  {isExpanded ? (
+                                    <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                  ) : (
+                                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                  )}
+                                </button>
+                              ) : (
+                                <span className="w-4 inline-block shrink-0" />
+                              )}
+                              <span>{new Date(entry.scannedAt).toLocaleString()}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-4 text-xs font-medium text-slate-700 whitespace-nowrap">
+                            {entry.kind === 'project-check'
+                              ? 'Project Check'
+                              : entry.kind === 'profile-check'
+                                ? 'Profile Check'
+                                : 'Machine Scan'}
+                          </td>
+                          <td
+                            className="py-2.5 px-4 font-mono text-xs text-slate-700 max-w-xs truncate"
+                            title={entry.projectName ?? 'Workstation'}
+                          >
+                            {entry.projectName ?? 'Workstation'}
+                          </td>
+                          <td className="py-2.5 px-4 text-xs text-slate-600 leading-relaxed">
+                            {entry.summary}
+                          </td>
+                          <td className="py-2.5 px-4 whitespace-nowrap">
+                            {entry.ready === null ? (
+                              <StatusIndicator state="installed" label="Scanned" />
+                            ) : entry.ready ? (
+                              <StatusIndicator state="satisfied" label="Ready" />
+                            ) : (
+                              <StatusIndicator state="mismatch" label="Needs Fixes" />
+                            )}
+                          </td>
+                        </tr>
+                        {isExpanded && details.length > 0 && (
+                          <tr className="bg-slate-50/70">
+                            <td
+                              colSpan={5}
+                              className="px-10 py-2.5 text-xs text-slate-600 border-t border-slate-200/60"
+                            >
+                              <div className="flex flex-wrap gap-x-6 gap-y-1 font-mono text-[11px]">
+                                {details.map((line, idx) => (
+                                  <span key={idx}>{line}</span>
+                                ))}
+                              </div>
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                    </tr>
-                  ))}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

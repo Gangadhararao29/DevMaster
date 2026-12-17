@@ -94,18 +94,42 @@ export function ProjectCheckView({
     setExpandedRows((prev) => ({...prev, [id]: !prev[id]}));
   };
 
+  const auditIncomplete =
+    dependencyReport?.auditStatus === 'incomplete-analysis' ||
+    dependencyReport?.auditStatus === 'scan-unavailable';
+
   const sections: ReadonlyArray<{
     id: ProjectDoctorSection;
     label: string;
-    count?: number;
+    count?: number | string;
+    attention?: 'danger' | 'warning';
   }> = [
     {id: 'overview', label: 'Overview', count: report?.checks.length},
     {id: 'dependencies', label: 'Dependencies', count: dependencyReport?.summary.total},
-    {id: 'outdated', label: 'Outdated', count: dependencyReport?.summary.outdated},
+    {
+      id: 'outdated',
+      label: 'Outdated',
+      count: dependencyReport?.summary.outdated,
+      attention:
+        (dependencyReport?.summary.majorUpdates ?? 0) > 0 ||
+        (dependencyReport?.summary.deprecated ?? 0) > 0
+          ? 'warning'
+          : undefined,
+    },
     {
       id: 'security',
       label: 'Security',
-      count: dependencyReport?.summary.vulnerabilitiesTotal,
+      count: auditIncomplete
+        ? dependencyReport?.summary.vulnerabilitiesTotal
+          ? `${dependencyReport.summary.vulnerabilitiesTotal}!`
+          : '!'
+        : dependencyReport?.summary.vulnerabilitiesTotal,
+      attention:
+        dependencyReport?.auditStatus === 'vulnerabilities-found'
+          ? 'danger'
+          : auditIncomplete
+            ? 'warning'
+            : undefined,
     },
     {id: 'compatibility', label: 'Compatibility'},
     {
@@ -256,6 +280,8 @@ export function ProjectCheckView({
             <MetricCard
               label="Runtime Checks"
               value={`${satisfiedChecks} / ${report.checks.length}`}
+              tone={report.ready ? 'default' : 'warning'}
+              onClick={() => setActiveSection('overview')}
               status={
                 <StatusIndicator
                   state={report.ready ? 'satisfied' : 'mismatch'}
@@ -277,6 +303,7 @@ export function ProjectCheckView({
                   ? '…'
                   : (dependencyReport?.summary.total ?? 0)
               }
+              onClick={() => setActiveSection('dependencies')}
               detail={
                 dependencyReport
                   ? `${dependencyReport.summary.direct} direct · ${dependencyReport.summary.transitive} transitive`
@@ -292,6 +319,14 @@ export function ProjectCheckView({
                   ? '…'
                   : (dependencyReport?.summary.outdated ?? 0)
               }
+              tone={
+                dependencyReport &&
+                (dependencyReport.summary.majorUpdates > 0 ||
+                  dependencyReport.summary.deprecated > 0)
+                  ? 'warning'
+                  : 'default'
+              }
+              onClick={() => setActiveSection('outdated')}
               detail={
                 dependencyReport
                   ? `${dependencyReport.summary.majorUpdates} major · ${dependencyReport.summary.deprecated} deprecated`
@@ -302,6 +337,16 @@ export function ProjectCheckView({
 
             <MetricCard
               label="Security Audit"
+              tone={
+                dependencyReport?.auditStatus === 'vulnerabilities-found'
+                  ? 'danger'
+                  : dependencyReport && auditIncomplete
+                    ? 'warning'
+                    : dependencyReport?.auditStatus === 'clean'
+                      ? 'success'
+                      : 'default'
+              }
+              onClick={() => setActiveSection('security')}
               value={
                 dependencyReport
                   ? dependencyReport.auditStatus === 'clean'
@@ -327,22 +372,37 @@ export function ProjectCheckView({
                     }
                     label={
                       dependencyReport.auditStatus === 'clean'
-                        ? 'Clean'
+                        ? 'Verified Clean'
                         : dependencyReport.auditStatus === 'vulnerabilities-found'
                           ? 'At Risk'
                           : dependencyReport.auditStatus === 'incomplete-analysis'
-                            ? 'Incomplete'
+                            ? 'Partial Coverage'
                             : 'Unavailable'
                     }
                   />
                 ) : undefined
               }
               detail={
-                dependencyReport?.auditSources.length
-                  ? dependencyReport.auditSources.join(', ')
+                dependencyReport
+                  ? dependencyReport.auditStatus === 'vulnerabilities-found'
+                    ? `${dependencyReport.summary.criticalOrHighVulnerabilities} critical/high · ${dependencyReport.auditSources.join(', ')}`
+                    : auditIncomplete
+                      ? 'Coverage incomplete — cannot confirm clean'
+                      : dependencyReport.auditSources.join(', ') || 'Advisory coverage verified'
                   : 'Advisory coverage check'
               }
-              icon={<ShieldAlert className="w-4 h-4" aria-hidden="true" />}
+              icon={
+                <ShieldAlert
+                  className={`w-4 h-4 ${
+                    dependencyReport?.auditStatus === 'vulnerabilities-found'
+                      ? 'text-red-600'
+                      : auditIncomplete
+                        ? 'text-amber-600'
+                        : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              }
             />
 
             <MetricCard
@@ -352,6 +412,7 @@ export function ProjectCheckView({
                   ? '…'
                   : (dependencyReport?.recommendations.length ?? 0)
               }
+              onClick={() => setActiveSection('recommendations')}
               detail={
                 dependencyReport
                   ? `${dependencyReport.summary.compatibleUpdates} compatible · ${
@@ -371,6 +432,12 @@ export function ProjectCheckView({
             >
               {sections.map((sec) => {
                 const active = activeSection === sec.id;
+                const countTone =
+                  sec.attention === 'danger'
+                    ? 'text-red-700 font-semibold'
+                    : sec.attention === 'warning'
+                      ? 'text-amber-700 font-semibold'
+                      : 'opacity-75';
                 return (
                   <button
                     key={sec.id}
@@ -385,7 +452,7 @@ export function ProjectCheckView({
                   >
                     <span>{sec.label}</span>
                     {sec.count !== undefined && (
-                      <span className="ml-1.5 font-mono tabular-nums text-[11px] opacity-75">
+                      <span className={`ml-1.5 font-mono tabular-nums text-[11px] ${countTone}`}>
                         {sec.count}
                       </span>
                     )}
@@ -453,6 +520,63 @@ export function ProjectCheckView({
                 </div>
               </div>
 
+              {/* Priority Security & Dependency Findings Callout on Overview */}
+              {dependencyReport &&
+                (dependencyReport.auditStatus !== 'clean' ||
+                  dependencyReport.recommendations.length > 0) && (
+                  <AlertBanner
+                    tone={
+                      dependencyReport.auditStatus === 'vulnerabilities-found'
+                        ? 'error'
+                        : auditIncomplete || dependencyReport.summary.majorUpdates > 0
+                          ? 'warning'
+                          : 'info'
+                    }
+                    title={
+                      dependencyReport.auditStatus === 'vulnerabilities-found'
+                        ? `${dependencyReport.summary.vulnerabilitiesTotal} Security Vulnerabilities Found (${dependencyReport.summary.criticalOrHighVulnerabilities} critical/high)`
+                        : auditIncomplete
+                          ? 'Security Audit Coverage Is Incomplete'
+                          : `${dependencyReport.recommendations.length} Recommended Dependency Updates`
+                    }
+                    action={
+                      <div className="flex flex-wrap items-center gap-2">
+                        {dependencyReport.auditStatus !== 'clean' && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveSection('security')}
+                            className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 text-slate-800 rounded hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            Review Security
+                          </button>
+                        )}
+                        {dependencyReport.summary.outdated > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveSection('outdated')}
+                            className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 text-slate-800 rounded hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            Outdated ({dependencyReport.summary.outdated})
+                          </button>
+                        )}
+                        {dependencyReport.recommendations.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveSection('recommendations')}
+                            className="px-2.5 py-1 text-xs font-medium bg-emerald-600 text-white rounded hover:bg-emerald-700 whitespace-nowrap"
+                          >
+                            View Actions ({dependencyReport.recommendations.length})
+                          </button>
+                        )}
+                      </div>
+                    }
+                  >
+                    {dependencyReport.auditStatus === 'vulnerabilities-found' || auditIncomplete
+                      ? dependencyReport.auditSummary
+                      : `${dependencyReport.summary.outdated} outdated package(s) identified (${dependencyReport.summary.majorUpdates} major, ${dependencyReport.summary.deprecated} deprecated).`}
+                  </AlertBanner>
+                )}
+
               {allWarnings.length > 0 && (
                 <AlertBanner
                   tone="warning"
@@ -494,12 +618,12 @@ export function ProjectCheckView({
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        <th className="py-2.5 px-4">Tool</th>
-                        <th className="py-2.5 px-4">Source Manifest</th>
-                        <th className="py-2.5 px-4">Required</th>
-                        <th className="py-2.5 px-4">Installed</th>
-                        <th className="py-2.5 px-4">Status</th>
-                        <th className="py-2.5 px-4">Summary</th>
+                        <th scope="col" className="py-2.5 px-4">Tool</th>
+                        <th scope="col" className="py-2.5 px-4">Source Manifest</th>
+                        <th scope="col" className="py-2.5 px-4">Required</th>
+                        <th scope="col" className="py-2.5 px-4">Installed</th>
+                        <th scope="col" className="py-2.5 px-4">Status</th>
+                        <th scope="col" className="py-2.5 px-4">Summary</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200/70 text-sm">
@@ -565,7 +689,7 @@ export function ProjectCheckView({
                                       </div>
                                     )}
                                     {row.suggestedResolution && (
-                                      <div className="text-emerald-800 bg-emerald-50/70 border border-emerald-200/70 rounded px-2.5 py-1.5">
+                                      <div className="text-emerald-900 bg-emerald-50/80 rounded px-2.5 py-1.5">
                                         <strong className="text-emerald-950">
                                           Suggested Resolution:
                                         </strong>{' '}

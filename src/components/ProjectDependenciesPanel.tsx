@@ -158,14 +158,64 @@ export function ProjectDependenciesPanel({
   const outdatedDeps = useMemo(() => {
     if (!report) return [];
     const q = search.trim().toLowerCase();
-    return report.dependencies.filter((d) => {
-      if (d.status !== 'outdated' && d.status !== 'deprecated') return false;
-      if (ecosystemFilter !== 'all' && d.ecosystem !== ecosystemFilter) return false;
-      if (kindFilter !== 'all' && d.classification !== kindFilter) return false;
-      if (!q) return true;
-      return d.name.toLowerCase().includes(q);
-    });
+    const rank = (d: NormalizedDependency) => {
+      if (d.status === 'deprecated' || d.deprecatedMessage) return 0;
+      if (d.updateKind === 'major') return 1;
+      if (d.updateKind === 'minor') return 2;
+      if (d.updateKind === 'patch') return 3;
+      return 4;
+    };
+    return report.dependencies
+      .filter((d) => {
+        if (d.status !== 'outdated' && d.status !== 'deprecated') return false;
+        if (ecosystemFilter !== 'all' && d.ecosystem !== ecosystemFilter) return false;
+        if (kindFilter !== 'all' && d.classification !== kindFilter) return false;
+        if (!q) return true;
+        return (
+          d.name.toLowerCase().includes(q) ||
+          d.sourceManifest.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   }, [report, search, ecosystemFilter, kindFilter]);
+
+  const sortedVulnerabilities = useMemo(() => {
+    if (!report) return [];
+    const sevRank: Record<string, number> = {
+      critical: 0,
+      high: 1,
+      moderate: 2,
+      low: 3,
+      unknown: 4,
+    };
+    return [...report.vulnerabilities].sort(
+      (a, b) =>
+        (sevRank[a.severity] ?? 9) - (sevRank[b.severity] ?? 9) ||
+        a.packageName.localeCompare(b.packageName),
+    );
+  }, [report]);
+
+  const sortedRecommendations = useMemo(() => {
+    if (!report) return [];
+    const sevRank: Record<string, number> = {
+      critical: 0,
+      high: 1,
+      warning: 2,
+      info: 3,
+    };
+    const catRank: Record<string, number> = {
+      security: 0,
+      deprecated: 1,
+      outdated: 2,
+      lockfile: 3,
+    };
+    return [...report.recommendations].sort(
+      (a, b) =>
+        (sevRank[a.severity] ?? 9) - (sevRank[b.severity] ?? 9) ||
+        (catRank[a.category] ?? 9) - (catRank[b.category] ?? 9) ||
+        a.packageName.localeCompare(b.packageName),
+    );
+  }, [report]);
 
   const compatibilityDeps = useMemo(() => {
     if (!report) return [];
@@ -244,14 +294,14 @@ export function ProjectDependenciesPanel({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="py-2.5 px-4">Package</th>
-                  <th className="py-2.5 px-4">Ecosystem</th>
-                  <th className="py-2.5 px-4">Declared</th>
-                  <th className="py-2.5 px-4">Resolved</th>
-                  <th className="py-2.5 px-4">Latest Stable</th>
-                  <th className="py-2.5 px-4">Compatible</th>
-                  <th className="py-2.5 px-4">Kind / Scope</th>
-                  <th className="py-2.5 px-4">Status</th>
+                  <th scope="col" className="py-2.5 px-4">Package</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Ecosystem</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Declared</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Resolved</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Latest Stable</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Compatible</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Kind / Scope</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70 text-sm">
@@ -359,7 +409,7 @@ export function ProjectDependenciesPanel({
                                 </div>
                               )}
                               {dep.deprecatedMessage && (
-                                <div className="text-amber-900 bg-amber-50/70 border border-amber-200/80 rounded px-2.5 py-1.5">
+                                <div className="text-amber-900 bg-amber-50/80 rounded px-2.5 py-1.5">
                                   <strong>Deprecation Notice:</strong> {dep.deprecatedMessage}
                                 </div>
                               )}
@@ -405,13 +455,13 @@ export function ProjectDependenciesPanel({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="py-2.5 px-4">Package</th>
-                  <th className="py-2.5 px-4">Current</th>
-                  <th className="py-2.5 px-4">Compatible Target</th>
-                  <th className="py-2.5 px-4">Latest Stable</th>
-                  <th className="py-2.5 px-4">Update Type</th>
-                  <th className="py-2.5 px-4">Compatibility</th>
-                  <th className="py-2.5 px-4 text-right">Action</th>
+                  <th scope="col" className="py-2.5 px-4">Package</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Current</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Compatible Target</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Latest Stable</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Update Type</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Compatibility</th>
+                  <th scope="col" className="py-2.5 px-4 text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70 text-sm">
@@ -438,8 +488,17 @@ export function ProjectDependenciesPanel({
                           r.packageName.toLowerCase() === dep.name.toLowerCase() &&
                           r.ecosystem === dep.ecosystem,
                       );
+                    const isUrgent =
+                      Boolean(dep.deprecatedMessage) ||
+                      dep.status === 'deprecated' ||
+                      dep.updateKind === 'major';
                     return (
-                      <tr key={dep.id} className="hover:bg-slate-50/80 transition-colors">
+                      <tr
+                        key={dep.id}
+                        className={`transition-colors ${
+                          isUrgent ? 'bg-amber-50/30 hover:bg-amber-50/50' : 'hover:bg-slate-50/80'
+                        }`}
+                      >
                         <td className="py-2.5 px-4">
                           <div className="font-mono text-xs font-medium text-slate-900">
                             {dep.name}
@@ -519,15 +578,25 @@ export function ProjectDependenciesPanel({
   if (section === 'security') {
     const isClean = report.auditStatus === 'clean';
     const isVuln = report.auditStatus === 'vulnerabilities-found';
+    const isIncomplete =
+      report.auditStatus === 'incomplete-analysis' ||
+      report.auditStatus === 'scan-unavailable';
     const bannerTone = isClean ? 'success' : isVuln ? 'error' : 'warning';
     const bannerTitle =
       report.auditStatus === 'clean'
-        ? 'No Known Vulnerabilities Found'
+        ? 'Verified Clean — No Known Vulnerabilities Found'
         : report.auditStatus === 'vulnerabilities-found'
           ? 'Security Vulnerabilities Detected'
           : report.auditStatus === 'incomplete-analysis'
-            ? 'Incomplete Security Analysis'
-            : 'Security Audit Unavailable';
+            ? 'Incomplete Security Audit Coverage — Do Not Treat as Clean'
+            : 'Security Audit Unavailable — Coverage Missing';
+
+    const criticalCount = sortedVulnerabilities.filter((v) => v.severity === 'critical').length;
+    const highCount = sortedVulnerabilities.filter((v) => v.severity === 'high').length;
+    const moderateCount = sortedVulnerabilities.filter((v) => v.severity === 'moderate').length;
+    const lowCount = sortedVulnerabilities.filter(
+      (v) => v.severity === 'low' || v.severity === 'unknown',
+    ).length;
 
     return (
       <div className="space-y-4">
@@ -543,29 +612,52 @@ export function ProjectDependenciesPanel({
             </div>
           }
         >
-          {report.auditSummary}
+          <p>{report.auditSummary}</p>
+          {isIncomplete && (
+            <p className="mt-1 font-medium">
+              One or more manifests, lockfiles, or advisory feeds could not be audited. Resolve the reported coverage gap and re-scan before assuming zero risk.
+            </p>
+          )}
         </AlertBanner>
 
         <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <SectionHeader
-            title={`Vulnerability Findings (${report.vulnerabilities.length})`}
-            subtitle="Resolved package versions matched against registry and project audit sources"
+            title={`Vulnerability Findings (${sortedVulnerabilities.length})`}
+            subtitle="Ordered by severity · Resolved package versions matched against advisory sources"
+            actions={
+              sortedVulnerabilities.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono tabular-nums">
+                  {criticalCount > 0 && (
+                    <span className="text-red-700 font-semibold">{criticalCount} critical</span>
+                  )}
+                  {highCount > 0 && (
+                    <span className="text-red-600 font-semibold">{highCount} high</span>
+                  )}
+                  {moderateCount > 0 && (
+                    <span className="text-amber-700">{moderateCount} moderate</span>
+                  )}
+                  {lowCount > 0 && (
+                    <span className="text-slate-500">{lowCount} low/other</span>
+                  )}
+                </div>
+              ) : undefined
+            }
           />
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="py-2.5 px-4">Package</th>
-                  <th className="py-2.5 px-4">Advisory IDs</th>
-                  <th className="py-2.5 px-4">Severity</th>
-                  <th className="py-2.5 px-4">Affected</th>
-                  <th className="py-2.5 px-4">Vulnerable Range</th>
-                  <th className="py-2.5 px-4">Patched</th>
-                  <th className="py-2.5 px-4">Scope &amp; Source</th>
+                  <th scope="col" className="py-2.5 px-4">Package</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Advisory IDs</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Severity</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Affected</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Vulnerable Range</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Patched</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Scope &amp; Source</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70 text-sm">
-                {report.vulnerabilities.length === 0 ? (
+                {sortedVulnerabilities.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-8 px-4 text-center text-xs text-slate-500">
                       {isClean
@@ -574,44 +666,60 @@ export function ProjectDependenciesPanel({
                     </td>
                   </tr>
                 ) : (
-                  report.vulnerabilities.map((v) => (
-                    <tr key={v.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-2.5 px-4">
-                        <div className="font-mono text-xs font-semibold text-slate-900">
-                          {v.packageName}
-                        </div>
-                        <div className="text-xs text-slate-500">{v.title}</div>
-                      </td>
-                      <td className="py-2.5 px-4 font-mono text-xs text-slate-700">
-                        {v.advisoryIds.join(', ') || 'Advisory'}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <StatusIndicator
-                          state={
-                            v.severity === 'critical' || v.severity === 'high'
-                              ? 'failed'
-                              : v.severity === 'moderate'
-                                ? 'warning'
-                                : 'unknown'
-                          }
-                          label={v.severity.toUpperCase()}
-                        />
-                      </td>
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-700">
-                        {v.affectedVersion ?? '—'}
-                      </td>
-                      <td className="py-2.5 px-4 font-mono text-xs text-slate-600">
-                        {v.vulnerableRange}
-                      </td>
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-semibold text-emerald-700">
-                        {v.patchedVersion ?? 'None listed'}
-                      </td>
-                      <td className="py-2.5 px-4 text-xs text-slate-600">
-                        <div>{v.classification}</div>
-                        <div className="text-slate-400 font-mono text-[11px]">{v.source}</div>
-                      </td>
-                    </tr>
-                  ))
+                  sortedVulnerabilities.map((v) => {
+                    const isCriticalOrHigh =
+                      v.severity === 'critical' || v.severity === 'high';
+                    return (
+                      <tr
+                        key={v.id}
+                        className={`transition-colors ${
+                          isCriticalOrHigh
+                            ? 'bg-red-50/35 hover:bg-red-50/60'
+                            : 'hover:bg-slate-50/80'
+                        }`}
+                      >
+                        <td className="py-2.5 px-4">
+                          <div className="font-mono text-xs font-semibold text-slate-900">
+                            {v.packageName}
+                          </div>
+                          <div className="text-xs text-slate-600">{v.title}</div>
+                          {v.sourceManifest && (
+                            <div className="text-[11px] font-mono text-slate-400">
+                              {v.sourceManifest}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-xs text-slate-700 whitespace-nowrap">
+                          {v.advisoryIds.join(', ') || 'Advisory'}
+                        </td>
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <StatusIndicator
+                            state={
+                              isCriticalOrHigh
+                                ? 'failed'
+                                : v.severity === 'moderate'
+                                  ? 'warning'
+                                  : 'unknown'
+                            }
+                            label={v.severity.toUpperCase()}
+                          />
+                        </td>
+                        <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
+                          {v.affectedVersion ?? '—'}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
+                          {v.vulnerableRange}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-semibold text-emerald-700 whitespace-nowrap">
+                          {v.patchedVersion ?? 'None listed'}
+                        </td>
+                        <td className="py-2.5 px-4 text-xs text-slate-600 whitespace-nowrap">
+                          <div>{v.classification}</div>
+                          <div className="text-slate-400 font-mono text-[11px]">{v.source}</div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -648,12 +756,12 @@ export function ProjectDependenciesPanel({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="py-2.5 px-4">Package</th>
-                  <th className="py-2.5 px-4">Declared Range</th>
-                  <th className="py-2.5 px-4">Compatible Target</th>
-                  <th className="py-2.5 px-4">Latest Stable</th>
-                  <th className="py-2.5 px-4">Status</th>
-                  <th className="py-2.5 px-4">Compatibility Reasoning</th>
+                  <th scope="col" className="py-2.5 px-4">Package</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Declared Range</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Compatible Target</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Latest Stable</th>
+                  <th scope="col" className="py-2.5 px-4 whitespace-nowrap">Status</th>
+                  <th scope="col" className="py-2.5 px-4">Compatibility Reasoning</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70 text-sm">
@@ -782,7 +890,7 @@ export function ProjectDependenciesPanel({
         )}
       </ConfirmModal>
 
-      {report.recommendations.length === 0 ? (
+      {sortedRecommendations.length === 0 ? (
         <EmptyState
           icon={<ShieldCheck className="w-5 h-5 text-emerald-600" aria-hidden="true" />}
           title="No pending dependency updates"
@@ -790,7 +898,7 @@ export function ProjectDependenciesPanel({
         />
       ) : (
         <div className="space-y-3">
-          {report.recommendations.map((rec) => {
+          {sortedRecommendations.map((rec) => {
             const action = executionPlan?.actions.find(
               (a) => a.recommendationId === rec.id,
             );
@@ -876,13 +984,13 @@ export function ProjectDependenciesPanel({
 
                 {action && !action.canAutoExecute && action.reasonUnavailable && (
                   <div className="text-xs text-slate-500">
-                    Manual step: {action.reasonUnavailable}
+                    Manual step required: {action.reasonUnavailable}
                   </div>
                 )}
 
                 {execState && (
-                  <div className="bg-slate-50 border border-slate-200/80 rounded-md p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="border-t border-slate-200/80 pt-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-medium text-slate-800">{execState.message}</span>
                       <StatusIndicator
                         state={
@@ -890,34 +998,44 @@ export function ProjectDependenciesPanel({
                             ? 'verified'
                             : execState.status === 'failed'
                               ? 'failed'
-                              : execState.status === 'running'
+                              : execState.status === 'running' || execState.status === 'verifying'
                                 ? 'running'
                                 : 'warning'
                         }
                         label={
-                          execState.status === 'inconclusive'
-                            ? 'INCONCLUSIVE'
-                            : execState.status.toUpperCase()
+                          execState.status === 'verifying'
+                            ? 'VERIFYING'
+                            : execState.status === 'inconclusive'
+                              ? 'INCONCLUSIVE'
+                              : execState.status.toUpperCase()
                         }
                       />
                     </div>
                     {execState.logs.length > 0 && (
-                      <pre className="bg-[#12141a] text-slate-200 rounded p-2.5 text-[11px] font-mono max-h-32 overflow-y-auto whitespace-pre-wrap">
+                      <pre className="bg-[#12141a] text-slate-200 rounded p-2.5 text-[11px] font-mono max-h-36 overflow-y-auto whitespace-pre-wrap">
                         {execState.logs.join('\n')}
                       </pre>
                     )}
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-0.5">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-slate-500 pt-0.5">
                   <span>
                     <strong className="text-slate-700">Impact:</strong> {rec.expectedImpact}
                   </span>
-                  <span className="font-mono text-[11px]">Source: {rec.source}</span>
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+                    {rec.sourceManifest && <span>Manifest: {rec.sourceManifest}</span>}
+                    {action?.workingDirectory && (
+                      <span title={action.workingDirectory} className="truncate max-w-[260px]">
+                        Dir: {action.workingDirectory}
+                      </span>
+                    )}
+                    <span>Source: {rec.source}</span>
+                  </div>
                 </div>
 
                 {rec.breakingChangeWarning && (
-                  <div className="flex items-start gap-2 text-xs text-amber-900 bg-amber-50/80 border border-amber-200 rounded-md px-3 py-2">
+                  <div className="flex items-start gap-2 text-xs text-amber-900 bg-amber-50/80 rounded-md px-3 py-2">
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>{rec.breakingChangeWarning}</span>
                   </div>
