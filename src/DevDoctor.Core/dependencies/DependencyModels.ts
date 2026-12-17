@@ -32,18 +32,26 @@ export interface ParsedManifestDependency {
   readonly declaredVersion: string | null;
   readonly scope: DependencyScope;
   readonly sourceManifest: string;
+  readonly manifestDir?: string;
+  readonly workspaceRootDir?: string;
   readonly centrallyManaged?: boolean;
   readonly targetFrameworks?: readonly string[];
+  readonly conditional?: boolean;
+  readonly unresolvedVersionExpression?: string | null;
 }
 
 export interface ParsedLockfileEntry {
   readonly ecosystem: Ecosystem;
+  readonly packageManager?: PackageManagerKind;
   readonly name: string;
   readonly resolvedVersion: string;
   readonly classification: DependencyClassification;
   readonly scope: DependencyScope;
   readonly lockfilePath: string;
+  readonly lockfileDir?: string;
+  readonly workspaceDir?: string;
   readonly requestedVersion?: string | null;
+  readonly requestedVersions?: readonly string[];
   readonly parentPackages?: readonly string[];
 }
 
@@ -119,6 +127,9 @@ export interface VulnerabilityFinding {
   readonly source: string;
   readonly advisoryUrl: string | null;
   readonly scannedAt: string;
+  readonly dependencyId?: string;
+  readonly sourceManifest?: string;
+  readonly packageManager?: PackageManagerKind;
 }
 
 export interface DependencyRecommendation {
@@ -136,6 +147,16 @@ export interface DependencyRecommendation {
   readonly breakingChangeWarning: string | null;
   readonly source: string;
   readonly requiresUserApproval: true;
+  readonly dependencyId?: string;
+  readonly sourceManifest?: string;
+  readonly workingDirectory?: string;
+}
+
+export interface NodeAuditScope {
+  readonly directoryRel: string;
+  readonly packageManager: PackageManagerKind;
+  readonly hasLockfile: boolean;
+  readonly lockfilePath: string | null;
 }
 
 export interface ProjectDependencyContext {
@@ -149,6 +170,7 @@ export interface ProjectDependencyContext {
   readonly dotnetTargetFrameworks: readonly string[];
   readonly manifestDependencies: readonly ParsedManifestDependency[];
   readonly lockfileEntries: readonly ParsedLockfileEntry[];
+  readonly nodeAuditScopes?: readonly NodeAuditScope[];
   readonly warnings: readonly string[];
 }
 

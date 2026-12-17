@@ -271,6 +271,7 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
       projectPath: dependencyReport.projectPath,
       recommendations: dependencyReport.recommendations,
       dependencies: dependencyReport.dependencies,
+      platform: deps.env.platform,
       ttlMs: deps.planTtlMs,
     });
     dependencyPlanStore.set(executionPlan.planId, executionPlan);
@@ -455,7 +456,7 @@ export function createDevDoctorApp(deps: DevDoctorAppDependencies): Express {
           message: 'Re-analyzing project manifests, lockfiles, and security advisories...',
         });
 
-        const refreshed = await runDependencyAnalysis(action.workingDirectory, {
+        const refreshed = await runDependencyAnalysis(plan.projectPath, {
           offline: false,
           refreshMetadata: false,
         });

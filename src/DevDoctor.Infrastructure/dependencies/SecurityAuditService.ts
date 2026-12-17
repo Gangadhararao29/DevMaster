@@ -1,11 +1,13 @@
 import {
   determineAuditStatus,
+  joinPath,
   normalizeDotnetVulnerableJson,
   normalizeNpmAuditCliOutput,
   normalizeNpmBulkAdvisories,
   normalizeNuGetAdvisories,
   type Ecosystem,
   type IProcessRunner,
+  type NodeAuditScope,
   type NormalizedDependency,
   type NpmBulkAdvisoryItem,
   type NuGetVulnerabilityRecord,
@@ -53,12 +55,20 @@ export class SecurityAuditService {
     missingLockfiles: readonly string[];
     offline: boolean;
     projectFolder?: string;
+    platform?: string;
     hasNodeLockfile?: boolean;
     hasDotnetLockfile?: boolean;
+    nodeAuditScopes?: readonly NodeAuditScope[];
     nowIso?: string;
   }): Promise<SecurityAuditResult> {
     const {dependencies, missingLockfiles, offline} = options;
     const scannedAt = options.nowIso ?? new Date().toISOString();
+    const platform =
+      options.platform ??
+      (options.projectFolder &&
+      (/^[A-Za-z]:[\\/]/.test(options.projectFolder) || options.projectFolder.startsWith('\\\\'))
+        ? 'win32'
+        : 'linux');
 
     const nodeDeps = dependencies.filter((d) => d.ecosystem === 'nodejs');
     const dotnetDeps = dependencies.filter((d) => d.ecosystem === 'dotnet');
@@ -89,54 +99,157 @@ export class SecurityAuditService {
       ecosystem: Ecosystem;
       completed: boolean;
       hasMissingLockfile: boolean;
+      incompleteCoverage?: boolean;
       error?: string;
     }> = [];
     const sources: string[] = [];
     const warnings: string[] = [];
+    const addSource = (src: string) => {
+      if (!sources.includes(src)) sources.push(src);
+    };
 
     if (nodeDeps.length > 0) {
       const hasMissingNodeLock = missingLockfiles.some(
         (m) => !m.endsWith('packages.lock.json'),
       );
-      let nodeResult = await this.auditNpmPackages(nodeDeps, dependencies, scannedAt);
+      const hasUnresolvedNodeVersions = nodeDeps.some(
+        (d) => !(d.resolvedVersion ?? extractCleanVersion(d.declaredVersion)),
+      );
+      const scopes = resolveEffectiveNodeScopes(
+        options.nodeAuditScopes,
+        nodeDeps,
+        missingLockfiles,
+        Boolean(options.hasNodeLockfile),
+      );
 
-      if (
-        !nodeResult.completed &&
-        this.processRunner &&
-        options.projectFolder &&
-        options.hasNodeLockfile
-      ) {
-        const cliFallback = await this.runReadOnlyNpmAuditCli(
-          options.projectFolder,
-          dependencies,
-          scannedAt,
-        );
-        if (cliFallback.completed) {
-          nodeResult = {
-            completed: true,
-            findings: cliFallback.findings,
-          };
-          sources.push('npm audit CLI');
+      const nodeResult = await this.auditNpmPackages(nodeDeps, dependencies, scannedAt);
+
+      if (nodeResult.completed) {
+        addSource('npm registry bulk advisory API');
+        findings.push(...nodeResult.findings);
+        if (hasUnresolvedNodeVersions) {
+          warnings.push(
+            'Some Node.js dependencies lack resolved concrete versions; security audit coverage is incomplete.',
+          );
         }
-      } else if (nodeResult.completed) {
-        sources.push('npm registry bulk advisory API');
-      }
+        ecosystemResults.push({
+          ecosystem: 'nodejs',
+          completed: true,
+          hasMissingLockfile: hasMissingNodeLock,
+          incompleteCoverage: hasUnresolvedNodeVersions,
+        });
+      } else {
+        // Package-manager-aware fallback per Node scope (never run `npm audit` on pnpm or yarn)
+        for (const scope of scopes) {
+          const scopeDeps = dependencies.filter((d) => {
+            if (d.ecosystem !== 'nodejs') return false;
+            if (scope.lockfilePath && d.lockfilePath === scope.lockfilePath) return true;
+            if (dirnameFromRel(d.sourceManifest) === scope.directoryRel) return true;
+            return scopes.length === 1;
+          });
+          const scopeLabel = scope.directoryRel || 'project root';
+          const hasMissingScopeLock =
+            !scope.hasLockfile ||
+            missingLockfiles.some(
+              (m) => !m.endsWith('packages.lock.json') && dirnameFromRel(m) === scope.directoryRel,
+            );
+          const hasUnresolvedInScope = scopeDeps.some(
+            (d) => !(d.resolvedVersion ?? extractCleanVersion(d.declaredVersion)),
+          );
+          const scopeFolder =
+            options.projectFolder && scope.directoryRel
+              ? joinPath(options.projectFolder, scope.directoryRel, platform)
+              : options.projectFolder;
 
-      findings.push(...nodeResult.findings);
-      if (!nodeResult.completed && nodeResult.error) {
-        warnings.push(`npm vulnerability audit unavailable: ${nodeResult.error}`);
+          if (scope.packageManager === 'npm') {
+            if (scope.hasLockfile && this.processRunner && scopeFolder) {
+              const cliFallback = await this.runReadOnlyNodeAuditCli(
+                'npm',
+                scopeFolder,
+                scopeDeps.length > 0 ? scopeDeps : dependencies,
+                scannedAt,
+              );
+              if (cliFallback.completed) {
+                addSource('npm audit CLI');
+                findings.push(...cliFallback.findings);
+                ecosystemResults.push({
+                  ecosystem: 'nodejs',
+                  completed: true,
+                  hasMissingLockfile: hasMissingScopeLock,
+                  incompleteCoverage: hasUnresolvedInScope,
+                });
+                continue;
+              }
+            }
+            const reason = !scope.hasLockfile
+              ? 'no package-lock.json present for CLI fallback'
+              : nodeResult.error ?? 'npm audit CLI unavailable';
+            warnings.push(`npm vulnerability audit unavailable for ${scopeLabel}: ${reason}.`);
+            ecosystemResults.push({
+              ecosystem: 'nodejs',
+              completed: false,
+              hasMissingLockfile: hasMissingScopeLock,
+              incompleteCoverage: true,
+              error: reason,
+            });
+          } else if (scope.packageManager === 'pnpm') {
+            if (scope.hasLockfile && this.processRunner && scopeFolder) {
+              const cliFallback = await this.runReadOnlyNodeAuditCli(
+                'pnpm',
+                scopeFolder,
+                scopeDeps.length > 0 ? scopeDeps : dependencies,
+                scannedAt,
+              );
+              if (cliFallback.completed) {
+                addSource('pnpm audit CLI');
+                findings.push(...cliFallback.findings);
+                ecosystemResults.push({
+                  ecosystem: 'nodejs',
+                  completed: true,
+                  hasMissingLockfile: hasMissingScopeLock,
+                  incompleteCoverage: hasUnresolvedInScope,
+                });
+                continue;
+              }
+            }
+            const reason = !scope.hasLockfile
+              ? 'missing pnpm-lock.yaml'
+              : `${nodeResult.error ?? 'bulk advisory API unavailable'} and pnpm audit CLI fallback unavailable`;
+            warnings.push(
+              `pnpm vulnerability audit unavailable for ${scopeLabel}: ${reason} (npm audit is not used for pnpm projects).`,
+            );
+            ecosystemResults.push({
+              ecosystem: 'nodejs',
+              completed: false,
+              hasMissingLockfile: hasMissingScopeLock,
+              incompleteCoverage: true,
+              error: reason,
+            });
+          } else {
+            // Yarn or unknown package manager: never run npm audit
+            const pmLabel = scope.packageManager === 'yarn' ? 'Yarn' : 'Node.js';
+            const reason = `${nodeResult.error ?? 'bulk advisory API unavailable'}; ${pmLabel} CLI fallback is unavailable`;
+            warnings.push(
+              `${pmLabel} vulnerability audit unavailable for ${scopeLabel}: ${reason} (npm audit is not used for ${scope.packageManager} projects).`,
+            );
+            ecosystemResults.push({
+              ecosystem: 'nodejs',
+              completed: false,
+              hasMissingLockfile: hasMissingScopeLock,
+              incompleteCoverage: true,
+              error: reason,
+            });
+          }
+        }
       }
-      ecosystemResults.push({
-        ecosystem: 'nodejs',
-        completed: nodeResult.completed,
-        hasMissingLockfile: hasMissingNodeLock,
-        error: nodeResult.error,
-      });
     }
 
     if (dotnetDeps.length > 0) {
       const hasMissingDotnetLock = missingLockfiles.some((m) =>
         m.endsWith('packages.lock.json'),
+      );
+      const hasUnresolvedDotnetVersions = dotnetDeps.some(
+        (d) => !(d.resolvedVersion ?? extractCleanVersion(d.declaredVersion)),
       );
       let nugetResult = await this.auditNuGetPackages(dotnetDeps, dependencies, scannedAt);
 
@@ -155,20 +268,25 @@ export class SecurityAuditService {
             completed: true,
             findings: cliFallback.findings,
           };
-          sources.push('dotnet list package CLI');
+          addSource('dotnet list package CLI');
         }
       } else if (nugetResult.completed) {
-        sources.push('NuGet advisory database');
+        addSource('NuGet advisory database');
       }
 
       findings.push(...nugetResult.findings);
       if (!nugetResult.completed && nugetResult.error) {
         warnings.push(`NuGet vulnerability audit unavailable: ${nugetResult.error}`);
+      } else if (nugetResult.completed && hasUnresolvedDotnetVersions) {
+        warnings.push(
+          'Some .NET dependencies have unresolved MSBuild version expressions; NuGet security audit coverage is incomplete.',
+        );
       }
       ecosystemResults.push({
         ecosystem: 'dotnet',
         completed: nugetResult.completed,
         hasMissingLockfile: hasMissingDotnetLock,
+        incompleteCoverage: hasUnresolvedDotnetVersions,
         error: nugetResult.error,
       });
     }
@@ -361,26 +479,35 @@ export class SecurityAuditService {
     }
   }
 
-  private async runReadOnlyNpmAuditCli(
-    projectFolder: string,
-    allDeps: readonly NormalizedDependency[],
+  private async runReadOnlyNodeAuditCli(
+    pm: 'npm' | 'pnpm',
+    workingDirectory: string,
+    scopedDeps: readonly NormalizedDependency[],
     scannedAt: string,
   ): Promise<{completed: boolean; findings: VulnerabilityFinding[]}> {
     if (!this.processRunner) return {completed: false, findings: []};
     const res = await this.processRunner.run({
-      executable: 'npm',
+      executable: pm,
       args: ['audit', '--json'],
-      cwd: projectFolder,
+      cwd: workingDirectory,
       timeoutMs: CLI_AUDIT_TIMEOUT_MS,
     });
     if (res.timedOut || !res.stdout.trim()) {
       return {completed: false, findings: []};
     }
     try {
-      const parsed = JSON.parse(res.stdout) as unknown;
+      const parsed = JSON.parse(res.stdout) as Record<string, unknown> | null;
+      if (!parsed || typeof parsed !== 'object') {
+        return {completed: false, findings: []};
+      }
+      // If audit CLI returned only an error object (e.g., ENOLOCK / ERR_PNPM_AUDIT_ERROR) without audit payload
+      if (parsed.error && !parsed.vulnerabilities && !parsed.advisories) {
+        return {completed: false, findings: []};
+      }
+      const sourceLabel = pm === 'pnpm' ? 'pnpm audit CLI' : 'npm audit CLI';
       return {
         completed: true,
-        findings: normalizeNpmAuditCliOutput(parsed, allDeps, scannedAt),
+        findings: normalizeNpmAuditCliOutput(parsed, scopedDeps, scannedAt, sourceLabel),
       };
     } catch {
       return {completed: false, findings: []};
@@ -414,8 +541,60 @@ export class SecurityAuditService {
   }
 }
 
+function resolveEffectiveNodeScopes(
+  explicitScopes: readonly NodeAuditScope[] | undefined,
+  nodeDeps: readonly NormalizedDependency[],
+  missingLockfiles: readonly string[],
+  hasNodeLockfile: boolean,
+): NodeAuditScope[] {
+  if (explicitScopes && explicitScopes.length > 0) {
+    return [...explicitScopes];
+  }
+
+  const byDir = new Map<string, NodeAuditScope>();
+  const missingNodeDirs = new Set(
+    missingLockfiles
+      .filter((m) => !m.endsWith('packages.lock.json'))
+      .map((m) => dirnameFromRel(m)),
+  );
+
+  for (const dep of nodeDeps) {
+    const dir = dirnameFromRel(dep.lockfilePath ?? dep.sourceManifest);
+    if (!byDir.has(dir)) {
+      byDir.set(dir, {
+        directoryRel: dir,
+        packageManager: dep.packageManager,
+        hasLockfile: Boolean(dep.lockfilePath) || (dir === '' && hasNodeLockfile && !missingNodeDirs.has(dir)),
+        lockfilePath: dep.lockfilePath,
+      });
+    }
+  }
+
+  if (byDir.size === 0) {
+    const firstPm = nodeDeps[0]?.packageManager ?? 'npm';
+    return [
+      {
+        directoryRel: '',
+        packageManager: firstPm,
+        hasLockfile: hasNodeLockfile && !missingNodeDirs.has(''),
+        lockfilePath: null,
+      },
+    ];
+  }
+
+  return [...byDir.values()];
+}
+
+function dirnameFromRel(relPath: string | null | undefined): string {
+  if (!relPath) return '';
+  const clean = relPath.split(' (')[0]?.trim() ?? relPath;
+  const normalized = clean.replaceAll('\\', '/');
+  const idx = normalized.lastIndexOf('/');
+  return idx > 0 ? normalized.slice(0, idx) : '';
+}
+
 function extractCleanVersion(raw: string | null): string | null {
-  if (!raw) return null;
+  if (!raw || raw.includes('$(')) return null;
   const match = /(\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)/.exec(raw);
   return match?.[1] ?? null;
 }

@@ -1,14 +1,18 @@
-import {parseSemver} from '../analysis/SemverMatcher.ts';
+import {parseSemver, satisfiesRange} from '../analysis/SemverMatcher.ts';
 import type {
   DependencyAnalysisSummary,
   DependencyStatus,
   NormalizedDependency,
   PackageMetadata,
+  ParsedLockfileEntry,
+  ParsedManifestDependency,
   ProjectDependencyContext,
   UpdateKind,
   VulnerabilityFinding,
 } from './DependencyModels.ts';
 import {classifyUpdate, evaluatePackageCompatibility} from './VersionCompatibility.ts';
+
+const UNRESOLVED_TFM_MARKER = '$(UNRESOLVED_TARGET_FRAMEWORK)';
 
 export function buildNormalizedInventory(
   context: ProjectDependencyContext,
@@ -17,10 +21,7 @@ export function buildNormalizedInventory(
   const dependencies: NormalizedDependency[] = [];
 
   // Map lockfile entries by ecosystem + lowerName
-  const lockByKey = new Map<
-    string,
-    Array<(typeof context.lockfileEntries)[number]>
-  >();
+  const lockByKey = new Map<string, ParsedLockfileEntry[]>();
   for (const lock of context.lockfileEntries) {
     const key = `${lock.ecosystem}:${lock.name.toLowerCase()}`;
     const list = lockByKey.get(key) ?? [];
@@ -28,16 +29,28 @@ export function buildNormalizedInventory(
     lockByKey.set(key, list);
   }
 
-  const matchedLockKeys = new Set<string>();
+  // Collect per-directory .NET TFMs for transitive .NET lockfile entries
+  const dotnetTfmsByDir = new Map<string, Set<string>>();
+  for (const dep of context.manifestDependencies) {
+    if (dep.ecosystem !== 'dotnet') continue;
+    const dir = dep.manifestDir ?? dirnameFromRel(dep.sourceManifest);
+    const set = dotnetTfmsByDir.get(dir) ?? new Set<string>();
+    for (const tfm of dep.targetFrameworks ?? []) {
+      set.add(tfm);
+    }
+    dotnetTfmsByDir.set(dir, set);
+  }
 
-  // 1. Direct manifest dependencies (paired with lockfile resolved version when present)
+  const matchedLockEntries = new Set<ParsedLockfileEntry>();
+  const seenIds = new Set<string>();
+
+  // 1. Direct manifest dependencies (paired with scoped lockfile resolved version when present)
   for (const manifestDep of context.manifestDependencies) {
     const key = `${manifestDep.ecosystem}:${manifestDep.name.toLowerCase()}`;
-    const lockMatches = lockByKey.get(key) ?? [];
-    const directLock =
-      lockMatches.find((l) => l.classification === 'direct') ?? lockMatches[0];
+    const lockCandidates = lockByKey.get(key) ?? [];
+    const directLock = findMatchingLockfileEntry(manifestDep, lockCandidates);
     if (directLock) {
-      matchedLockKeys.add(`${key}@${directLock.resolvedVersion}`);
+      matchedLockEntries.add(directLock);
     }
 
     const meta = metadataByKey.get(key);
@@ -45,16 +58,25 @@ export function buildNormalizedInventory(
     const baselineVersion =
       resolvedVersion ?? extractBaselineFromDeclared(manifestDep.declaredVersion);
 
+    const rawTfms =
+      manifestDep.targetFrameworks && manifestDep.targetFrameworks.length > 0
+        ? manifestDep.targetFrameworks
+        : manifestDep.sourceManifest === 'Directory.Packages.props' ||
+            manifestDep.sourceManifest.endsWith('/Directory.Packages.props')
+          ? context.dotnetTargetFrameworks
+          : [];
+    const hasUnresolvedTfm = rawTfms.includes(UNRESOLVED_TFM_MARKER);
+    const cleanTfms = rawTfms.filter((t) => t !== UNRESOLVED_TFM_MARKER);
+
     const compat = evaluatePackageCompatibility({
       ecosystem: manifestDep.ecosystem,
       declaredVersion: manifestDep.declaredVersion,
       resolvedVersion,
       metadata: meta,
       projectNodeConstraint: context.nodeEngineConstraint,
-      projectDotnetTfms:
-        manifestDep.targetFrameworks && manifestDep.targetFrameworks.length > 0
-          ? manifestDep.targetFrameworks
-          : context.dotnetTargetFrameworks,
+      projectDotnetTfms: cleanTfms,
+      unresolvedVersionExpression: manifestDep.unresolvedVersionExpression,
+      hasUnresolvedTargetFramework: hasUnresolvedTfm,
     });
 
     const latestStable = meta?.latestStableVersion ?? null;
@@ -63,16 +85,33 @@ export function buildNormalizedInventory(
         ? classifyUpdate(baselineVersion, latestStable)
         : 'unknown';
 
+    const govDir =
+      manifestDep.workspaceRootDir ??
+      manifestDep.manifestDir ??
+      dirnameFromManifest(manifestDep.sourceManifest);
+
     const status = computeDependencyStatus({
       deprecatedMessage: meta?.deprecatedMessage ?? null,
       resolvedVersion,
-      hasMissingLockfile: hasMissingLockfileForEcosystem(context, manifestDep.ecosystem),
+      hasMissingLockfile: hasMissingLockfileForScope(
+        context,
+        manifestDep.ecosystem,
+        govDir,
+      ),
       metadataSource: meta?.source ?? 'unavailable',
       updateKind,
     });
 
+    let id = `${key}:${manifestDep.sourceManifest}`;
+    if (seenIds.has(id)) {
+      let suffix = 2;
+      while (seenIds.has(`${id}#${suffix}`)) suffix += 1;
+      id = `${id}#${suffix}`;
+    }
+    seenIds.add(id);
+
     dependencies.push({
-      id: `${key}:${manifestDep.sourceManifest}`,
+      id,
       name: manifestDep.name,
       ecosystem: manifestDep.ecosystem,
       packageManager: manifestDep.packageManager,
@@ -97,23 +136,37 @@ export function buildNormalizedInventory(
     });
   }
 
-  // 2. Remaining lockfile entries (mostly transitive, or direct lockfile-only entries)
+  // 2. Remaining lockfile entries (transitive or unmatched lockfile-only entries)
+  const emittedLockKeys = new Set<string>();
   for (const lock of context.lockfileEntries) {
-    const key = `${lock.ecosystem}:${lock.name.toLowerCase()}`;
-    const lockDedupe = `${key}@${lock.resolvedVersion}`;
-    if (matchedLockKeys.has(lockDedupe)) {
+    if (matchedLockEntries.has(lock)) {
       continue;
     }
-    matchedLockKeys.add(lockDedupe);
+
+    const key = `${lock.ecosystem}:${lock.name.toLowerCase()}`;
+    const lockDedupe = `${lock.lockfilePath}|${lock.workspaceDir ?? ''}|${key}@${lock.resolvedVersion}`;
+    if (emittedLockKeys.has(lockDedupe)) {
+      continue;
+    }
+    emittedLockKeys.add(lockDedupe);
 
     const meta = metadataByKey.get(key);
+    const lockDir = lock.lockfileDir ?? dirnameFromRel(lock.lockfilePath);
+    const scopedTfms =
+      lock.ecosystem === 'dotnet'
+        ? [...(dotnetTfmsByDir.get(lockDir) ?? context.dotnetTargetFrameworks)]
+        : [];
+    const hasUnresolvedTfm = scopedTfms.includes(UNRESOLVED_TFM_MARKER);
+    const cleanTfms = scopedTfms.filter((t) => t !== UNRESOLVED_TFM_MARKER);
+
     const compat = evaluatePackageCompatibility({
       ecosystem: lock.ecosystem,
       declaredVersion: lock.requestedVersion ?? null,
       resolvedVersion: lock.resolvedVersion,
       metadata: meta,
       projectNodeConstraint: context.nodeEngineConstraint,
-      projectDotnetTfms: context.dotnetTargetFrameworks,
+      projectDotnetTfms: cleanTfms,
+      hasUnresolvedTargetFramework: hasUnresolvedTfm,
     });
 
     const latestStable = meta?.latestStableVersion ?? null;
@@ -129,11 +182,18 @@ export function buildNormalizedInventory(
       updateKind,
     });
 
+    const idSuffix =
+      lock.workspaceDir && lock.workspaceDir !== lockDir
+        ? `${lock.lockfilePath}:${lock.workspaceDir}`
+        : lock.lockfilePath;
+
     dependencies.push({
-      id: `${key}@${lock.resolvedVersion}:${lock.lockfilePath}`,
+      id: `${key}@${lock.resolvedVersion}:${idSuffix}`,
       name: lock.name,
       ecosystem: lock.ecosystem,
-      packageManager: lock.ecosystem === 'dotnet' ? 'nuget' : context.packageManagers[0] ?? 'npm',
+      packageManager:
+        lock.packageManager ??
+        (lock.ecosystem === 'dotnet' ? 'nuget' : context.packageManagers[0] ?? 'npm'),
       declaredVersion: lock.requestedVersion ?? null,
       resolvedVersion: lock.resolvedVersion,
       latestStableVersion: latestStable,
@@ -162,6 +222,70 @@ export function buildNormalizedInventory(
   });
 }
 
+function findMatchingLockfileEntry(
+  manifestDep: ParsedManifestDependency,
+  candidates: readonly ParsedLockfileEntry[],
+): ParsedLockfileEntry | undefined {
+  if (candidates.length === 0) return undefined;
+
+  const manifestDir =
+    manifestDep.manifestDir ?? dirnameFromManifest(manifestDep.sourceManifest);
+  const govDir = manifestDep.workspaceRootDir ?? manifestDir;
+
+  // Filter strictly to the lockfile governing this manifest's directory/workspace
+  const scoped = candidates.filter((lock) => {
+    const lockDir = lock.lockfileDir ?? dirnameFromRel(lock.lockfilePath);
+    if (manifestDep.ecosystem === 'dotnet') {
+      return lockDir === manifestDir;
+    }
+    return lockDir === govDir;
+  });
+
+  if (scoped.length === 0) {
+    return undefined;
+  }
+
+  // 1. Exact workspace directory match
+  const exactWorkspaceMatches = scoped.filter(
+    (l) => (l.workspaceDir ?? l.lockfileDir ?? dirnameFromRel(l.lockfilePath)) === manifestDir,
+  );
+
+  // 2. Hoisted workspace-root fallback ONLY when govDir !== manifestDir (established workspace member)
+  const hoistedMatches =
+    exactWorkspaceMatches.length === 0 && govDir !== manifestDir
+      ? scoped.filter(
+          (l) => (l.workspaceDir ?? l.lockfileDir ?? dirnameFromRel(l.lockfilePath)) === govDir,
+        )
+      : [];
+
+  const pool = exactWorkspaceMatches.length > 0 ? exactWorkspaceMatches : hoistedMatches;
+  if (pool.length === 0) {
+    return undefined;
+  }
+
+  if (pool.length === 1) {
+    return pool[0];
+  }
+
+  // Disambiguate multiple entries in the same workspace/lockfile (e.g. yarn.lock descriptors)
+  const declared = manifestDep.declaredVersion?.trim();
+  if (declared) {
+    const exactReqMatch = pool.find(
+      (l) =>
+        l.requestedVersion === declared ||
+        l.requestedVersions?.includes(declared),
+    );
+    if (exactReqMatch) return exactReqMatch;
+
+    if (manifestDep.ecosystem === 'nodejs') {
+      const rangeMatch = pool.find((l) => satisfiesRange(l.resolvedVersion, declared));
+      if (rangeMatch) return rangeMatch;
+    }
+  }
+
+  return pool.find((l) => l.classification === 'direct') ?? pool[0];
+}
+
 export function buildDependencySummary(
   dependencies: readonly NormalizedDependency[],
   vulnerabilities: readonly VulnerabilityFinding[],
@@ -187,8 +311,19 @@ export function buildDependencySummary(
   };
 }
 
+function dirnameFromManifest(sourceManifest: string): string {
+  const clean = sourceManifest.split(' (')[0]?.trim() ?? sourceManifest;
+  return dirnameFromRel(clean);
+}
+
+function dirnameFromRel(relPath: string): string {
+  const normalized = relPath.replaceAll('\\', '/');
+  const idx = normalized.lastIndexOf('/');
+  return idx > 0 ? normalized.slice(0, idx) : '';
+}
+
 function extractBaselineFromDeclared(declared: string | null): string | null {
-  if (!declared) return null;
+  if (!declared || declared.includes('$(')) return null;
   const match = /(\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)/.exec(declared);
   if (match && parseSemver(match[1])) {
     return match[1];
@@ -201,13 +336,17 @@ function extractBaselineFromDeclared(declared: string | null): string | null {
   return null;
 }
 
-function hasMissingLockfileForEcosystem(
+function hasMissingLockfileForScope(
   context: ProjectDependencyContext,
   ecosystem: 'nodejs' | 'dotnet',
+  govDir: string,
 ): boolean {
-  return context.missingLockfiles.some((m) =>
-    ecosystem === 'dotnet' ? m.endsWith('packages.lock.json') : !m.endsWith('packages.lock.json'),
-  );
+  return context.missingLockfiles.some((m) => {
+    const isDotnetLock = m.endsWith('packages.lock.json');
+    if (ecosystem === 'dotnet' && !isDotnetLock) return false;
+    if (ecosystem === 'nodejs' && isDotnetLock) return false;
+    return dirnameFromRel(m) === govDir;
+  });
 }
 
 function computeDependencyStatus(options: {

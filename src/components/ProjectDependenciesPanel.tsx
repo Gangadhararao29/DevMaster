@@ -401,11 +401,19 @@ export function ProjectDependenciesPanel({
                   </tr>
                 ) : (
                   outdatedDeps.map((dep) => {
-                    const matchedRec = report.recommendations.find(
-                      (r) =>
-                        r.packageName.toLowerCase() === dep.name.toLowerCase() &&
-                        r.ecosystem === dep.ecosystem,
-                    );
+                    const matchedRec =
+                      report.recommendations.find((r) => r.dependencyId === dep.id) ??
+                      report.recommendations.find(
+                        (r) =>
+                          r.packageName.toLowerCase() === dep.name.toLowerCase() &&
+                          r.ecosystem === dep.ecosystem &&
+                          (!r.sourceManifest || r.sourceManifest === dep.sourceManifest),
+                      ) ??
+                      report.recommendations.find(
+                        (r) =>
+                          r.packageName.toLowerCase() === dep.name.toLowerCase() &&
+                          r.ecosystem === dep.ecosystem,
+                      );
                     return (
                       <tr key={dep.id} className="h-11 hover:bg-slate-50/70">
                         <td className="py-2.5 px-4">

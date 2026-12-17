@@ -1,3 +1,4 @@
+import {joinPath} from '../detection/PathResolver.ts';
 import type {
   DependencyExecutionAction,
   DependencyExecutionPlan,
@@ -57,21 +58,40 @@ export class RecommendationEngine {
         breakingChangeWarning: null,
         source: 'Lockfile presence check',
         requiresUserApproval: true,
+        sourceManifest: missing,
+        workingDirectory: dirnameFromRel(missing),
       });
     }
 
     // 2. Vulnerability recommendations first
     for (const vuln of vulnerabilities) {
-      const matchedDep = dependencies.find(
-        (d) =>
-          d.ecosystem === vuln.ecosystem &&
-          d.name.toLowerCase() === vuln.packageName.toLowerCase(),
-      );
-      const pm = matchedDep?.packageManager ?? (vuln.ecosystem === 'dotnet' ? 'nuget' : 'npm');
+      const matchedDep =
+        (vuln.dependencyId
+          ? dependencies.find((d) => d.id === vuln.dependencyId)
+          : undefined) ??
+        (vuln.sourceManifest
+          ? dependencies.find(
+              (d) =>
+                d.ecosystem === vuln.ecosystem &&
+                d.name.toLowerCase() === vuln.packageName.toLowerCase() &&
+                d.sourceManifest === vuln.sourceManifest,
+            )
+          : undefined) ??
+        dependencies.find(
+          (d) =>
+            d.ecosystem === vuln.ecosystem &&
+            d.name.toLowerCase() === vuln.packageName.toLowerCase(),
+        );
+
+      const pm =
+        matchedDep?.packageManager ??
+        vuln.packageManager ??
+        (vuln.ecosystem === 'dotnet' ? 'nuget' : 'npm');
       const targetVer =
         vuln.patchedVersion ?? matchedDep?.latestCompatibleVersion ?? matchedDep?.latestStableVersion ?? null;
 
-      const key = `sec:${vuln.ecosystem}:${vuln.packageName.toLowerCase()}`;
+      const manifestScope = matchedDep?.sourceManifest ?? vuln.sourceManifest ?? '';
+      const key = `sec:${vuln.ecosystem}:${vuln.packageName.toLowerCase()}:${manifestScope}`;
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
 
@@ -80,7 +100,7 @@ export class RecommendationEngine {
         vuln.packageName,
         targetVer,
         matchedDep?.scope === 'development',
-        matchedDep?.sourceManifest ?? null,
+        matchedDep?.sourceManifest ?? vuln.sourceManifest ?? null,
         matchedDep?.centrallyManaged ?? false,
       );
 
@@ -109,13 +129,16 @@ export class RecommendationEngine {
             : null,
         source: vuln.source,
         requiresUserApproval: true,
+        ...(matchedDep ? {dependencyId: matchedDep.id} : vuln.dependencyId ? {dependencyId: vuln.dependencyId} : {}),
+        ...(manifestScope ? {sourceManifest: manifestScope} : {}),
+        workingDirectory: vuln.ecosystem === 'nodejs' ? dirnameFromRel(manifestScope) : '',
       });
     }
 
     // 3. Deprecated and outdated dependencies
     for (const dep of dependencies) {
       if (dep.deprecatedMessage) {
-        const key = `dep:${dep.ecosystem}:${dep.name.toLowerCase()}`;
+        const key = `dep:${dep.id}`;
         if (!seenKeys.has(key)) {
           seenKeys.add(key);
           const currentVer = dep.resolvedVersion ?? dep.declaredVersion;
@@ -148,6 +171,9 @@ export class RecommendationEngine {
               'Deprecated packages often require migrating to a successor package if no newer supported release exists.',
             source: dep.ecosystem === 'dotnet' ? 'NuGet metadata' : 'npm registry metadata',
             requiresUserApproval: true,
+            dependencyId: dep.id,
+            sourceManifest: dep.sourceManifest,
+            workingDirectory: dep.ecosystem === 'nodejs' ? dirnameFromRel(dep.sourceManifest) : '',
           });
         }
       }
@@ -156,8 +182,9 @@ export class RecommendationEngine {
         continue;
       }
 
-      const secKey = `sec:${dep.ecosystem}:${dep.name.toLowerCase()}`;
-      if (seenKeys.has(secKey)) {
+      const secKeyScoped = `sec:${dep.ecosystem}:${dep.name.toLowerCase()}:${dep.sourceManifest}`;
+      const secKeyUnscoped = `sec:${dep.ecosystem}:${dep.name.toLowerCase()}:`;
+      if (seenKeys.has(secKeyScoped) || seenKeys.has(secKeyUnscoped)) {
         continue;
       }
 
@@ -207,6 +234,9 @@ export class RecommendationEngine {
           : null,
         source: dep.ecosystem === 'dotnet' ? 'NuGet V3 package feed' : 'npm registry metadata',
         requiresUserApproval: true,
+        dependencyId: dep.id,
+        sourceManifest: dep.sourceManifest,
+        workingDirectory: dep.ecosystem === 'nodejs' ? dirnameFromRel(dep.sourceManifest) : '',
       });
     }
 
@@ -275,31 +305,65 @@ export function buildDependencyExecutionPlan(options: {
   projectPath: string;
   recommendations: readonly DependencyRecommendation[];
   dependencies: readonly NormalizedDependency[];
+  platform?: string;
   ttlMs?: number;
   nowMs?: number;
 }): DependencyExecutionPlan {
   const nowMs = options.nowMs ?? Date.now();
   const ttlMs = options.ttlMs ?? DEFAULT_DEP_PLAN_TTL_MS;
+  const platform = options.platform ?? inferPlatformFromPath(options.projectPath);
   const actions: DependencyExecutionAction[] = [];
 
   for (let idx = 0; idx < options.recommendations.length; idx += 1) {
     const rec = options.recommendations[idx]!;
-    const matchedDep = options.dependencies.find(
-      (d) =>
-        d.ecosystem === rec.ecosystem &&
-        d.name.toLowerCase() === rec.packageName.toLowerCase(),
-    );
+    const matchedDep =
+      (rec.dependencyId
+        ? options.dependencies.find((d) => d.id === rec.dependencyId)
+        : undefined) ??
+      (rec.sourceManifest
+        ? options.dependencies.find(
+            (d) =>
+              d.ecosystem === rec.ecosystem &&
+              d.name.toLowerCase() === rec.packageName.toLowerCase() &&
+              d.sourceManifest === rec.sourceManifest,
+          )
+        : undefined) ??
+      options.dependencies.find(
+        (d) =>
+          d.ecosystem === rec.ecosystem &&
+          d.name.toLowerCase() === rec.packageName.toLowerCase(),
+      );
 
     const isDev = matchedDep?.scope === 'development';
-    const sourceManifest = matchedDep?.sourceManifest ?? null;
+    const sourceManifest = matchedDep?.sourceManifest ?? rec.sourceManifest ?? null;
     const centrallyManaged = matchedDep?.centrallyManaged ?? false;
 
-    const spec = resolveExecutableArgs(
-      rec,
-      isDev,
-      sourceManifest,
-      centrallyManaged,
+    const relWorkingDir =
+      rec.workingDirectory !== undefined
+        ? rec.workingDirectory
+        : rec.ecosystem === 'nodejs' || rec.category === 'lockfile'
+          ? dirnameFromRel(sourceManifest)
+          : '';
+
+    const workingDirResolution = resolveSafeWorkingDirectory(
+      options.projectPath,
+      relWorkingDir,
+      platform,
     );
+
+    const spec = workingDirResolution.valid
+      ? resolveExecutableArgs(
+          rec,
+          isDev,
+          sourceManifest,
+          centrallyManaged,
+        )
+      : {
+          executable: null,
+          args: [] as string[],
+          canAutoExecute: false,
+          reasonUnavailable: workingDirResolution.error ?? 'Invalid target working directory.',
+        };
 
     actions.push({
       actionId: `dep-act-${idx + 1}`,
@@ -311,7 +375,7 @@ export function buildDependencyExecutionPlan(options: {
       currentVersion: rec.currentVersion,
       targetVersion: rec.recommendedVersion,
       sourceManifest,
-      workingDirectory: options.projectPath,
+      workingDirectory: workingDirResolution.workingDirectory,
       executable: spec.executable,
       args: spec.args,
       displayCommand: rec.command,
@@ -478,5 +542,53 @@ function resolveExecutableArgs(
     args: ['install', ...(isDev ? ['--save-dev'] : []), pkgSpec],
     canAutoExecute: true,
     reasonUnavailable: null,
+  };
+}
+
+function dirnameFromRel(relPath: string | null | undefined): string {
+  if (!relPath) return '';
+  const clean = relPath.split(' (')[0]?.trim() ?? relPath;
+  const normalized = clean.replaceAll('\\', '/');
+  const idx = normalized.lastIndexOf('/');
+  return idx > 0 ? normalized.slice(0, idx) : '';
+}
+
+function inferPlatformFromPath(projectPath: string): string {
+  return /^[A-Za-z]:[\\/]/.test(projectPath) || projectPath.startsWith('\\\\')
+    ? 'win32'
+    : 'linux';
+}
+
+function resolveSafeWorkingDirectory(
+  projectPath: string,
+  relDir: string,
+  platform: string,
+): {valid: boolean; workingDirectory: string; error?: string} {
+  const trimmed = relDir.trim();
+  if (!trimmed || trimmed === '.') {
+    return {valid: true, workingDirectory: projectPath};
+  }
+  if (
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('\\') ||
+    /^[A-Za-z]:/.test(trimmed)
+  ) {
+    return {
+      valid: false,
+      workingDirectory: projectPath,
+      error: `Unsafe absolute working directory "${trimmed}".`,
+    };
+  }
+  const segments = trimmed.split(/[\\/]/).filter(Boolean);
+  if (segments.some((s) => s === '..')) {
+    return {
+      valid: false,
+      workingDirectory: projectPath,
+      error: `Unsafe path traversal in working directory "${trimmed}".`,
+    };
+  }
+  return {
+    valid: true,
+    workingDirectory: joinPath(projectPath, segments.join('/'), platform),
   };
 }

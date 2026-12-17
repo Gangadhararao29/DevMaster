@@ -91,8 +91,10 @@ export class ProjectDependencyAnalyzer {
       missingLockfiles: context.missingLockfiles,
       offline: Boolean(options.offline),
       projectFolder: context.projectPath,
+      platform: this.platform,
       hasNodeLockfile,
       hasDotnetLockfile,
+      nodeAuditScopes: context.nodeAuditScopes,
     });
     warnings.push(...auditResult.warnings);
 
