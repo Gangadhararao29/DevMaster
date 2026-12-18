@@ -10,11 +10,87 @@
 
         <controls:PageHeader Grid.Row="0"
                              Title="Active Runs"
-                             Description="Native process console with Windows Job Object process-tree termination and bounded output buffering." />
+                             Description="Monitor tracked local commands, live stdout/stderr streams, and Windows Job Object process trees.">
+            <controls:PageHeader.ActionsContent>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="All" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SetFilterCommand}" CommandParameter="All" Margin="0,0,4,0" />
+                    <Button Content="Running" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SetFilterCommand}" CommandParameter="Running" Margin="0,0,4,0" />
+                    <Button Content="Exited" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SetFilterCommand}" CommandParameter="Exited" Margin="0,0,4,0" />
+                    <Button Content="Failed" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SetFilterCommand}" CommandParameter="Failed" />
+                </StackPanel>
+            </controls:PageHeader.ActionsContent>
+        </controls:PageHeader>
 
         <controls:EmptyState Grid.Row="1"
                              IconSymbol="WindowConsole20"
-                             Title="No Active or Recent Runs"
-                             Description="Approved .NET, npm/pnpm/yarn, and saved repository commands will stream live output here." />
+                             Title="No Tracked Runs"
+                             Description="Launch a configured repository command or discovered runnable target from Project Workspace to monitor live console output."
+                             Visibility="{Binding HasRuns, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}" />
+
+        <Grid Grid.Row="1" Visibility="{Binding HasRuns, Converter={StaticResource BoolVisibilityConverter}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="320" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <ListBox Grid.Column="0"
+                     ItemsSource="{Binding FilteredRuns}"
+                     SelectedItem="{Binding SelectedRun, Mode=TwoWay}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,4">
+                                    <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding StatusText}" Tone="{Binding StatusTone}" />
+                                    <TextBlock Text="{Binding Label}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding MetaLine}" Style="{StaticResource MetadataTextStyle}" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <Border Grid.Column="2"
+                    Style="{StaticResource SurfaceCardStyle}"
+                    Visibility="{Binding SelectedRun, Converter={StaticResource NullVisibilityConverter}}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="Open Folder"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding OpenWorkingDirectoryCommand}"
+                                    Margin="0,0,6,0" />
+                            <Button Content="Stop Process Tree"
+                                    Style="{StaticResource DestructiveButtonStyle}"
+                                    Command="{Binding StopSelectedCommand}"
+                                    IsEnabled="{Binding SelectedRun.IsActive}" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="{Binding SelectedRun.Label}" Style="{StaticResource SectionHeadingTextStyle}" />
+                            <TextBlock Text="{Binding SelectedRun.DisplayCommand}" Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <DockPanel Grid.Row="1" Margin="0,0,0,8">
+                        <CheckBox DockPanel.Dock="Right" Content="Auto-scroll" IsChecked="{Binding AutoScroll}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                        <controls:SearchBox Text="{Binding OutputSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Placeholder="Filter console output lines..." />
+                    </DockPanel>
+
+                    <controls:TerminalOutput Grid.Row="2"
+                                             Lines="{Binding SelectedOutputLines}"
+                                             AutoScroll="{Binding AutoScroll}"
+                                             SearchQuery="{Binding OutputSearchQuery}" />
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

@@ -4,21 +4,112 @@
              xmlns:controls="clr-namespace:DevMaster.Desktop.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <controls:PageHeader Title="Settings"
-                                 Description="Configure appearance, developer tool overrides, storage locations, imports/exports, and diagnostics." />
+            <controls:PageHeader Title="Settings &amp; Diagnostics"
+                                 Description="Configure appearance, developer tool overrides, data import/export, legacy migration, and runtime diagnostics.">
+                <controls:PageHeader.ActionsContent>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Copy Diagnostics" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding CopyDiagnosticsMarkdownCommand}" Margin="0,0,8,0" />
+                        <Button Content="Refresh" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RefreshCommand}" />
+                    </StackPanel>
+                </controls:PageHeader.ActionsContent>
+            </controls:PageHeader>
 
-            <controls:SectionCard Header="General &amp; Appearance"
-                                  Subtitle="Theme and desktop shell preferences">
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Light Theme"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Command="{Binding SetLightThemeCommand}"
-                            Margin="0,0,8,0" />
-                    <Button Content="Dark Theme"
-                            Style="{StaticResource PrimaryButtonStyle}"
-                            Command="{Binding SetDarkThemeCommand}" />
+            <!-- General & Theme -->
+            <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="General &amp; Appearance" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Button Content="Light Theme" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SetLightThemeCommand}" Margin="0,0,8,0" />
+                        <Button Content="Dark Theme" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SetDarkThemeCommand}" Margin="0,0,16,0" />
+                        <Button Content="Clear Command Approvals" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ClearCommandApprovalsCommand}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <CheckBox Content="Minimize to tray on close" IsChecked="{Binding MinimizeToTrayOnClose}" Margin="0,0,16,0" VerticalAlignment="Center" />
+                        <CheckBox Content="Show tray icon" IsChecked="{Binding ShowTrayIcon}" Margin="0,0,16,0" VerticalAlignment="Center" />
+                        <CheckBox Content="Offline mode (skip online package feeds)" IsChecked="{Binding OfflineMode}" Margin="0,0,16,0" VerticalAlignment="Center" />
+                        <Button Content="Save Preferences" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveGeneralPreferencesCommand}" />
+                    </StackPanel>
                 </StackPanel>
-            </controls:SectionCard>
+            </Border>
+
+            <!-- Developer Tools & Overrides -->
+            <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="Developer Tools &amp; Path Overrides" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
+                    <ItemsControl ItemsSource="{Binding LaunchTools}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" MinHeight="24" Padding="8,2"
+                                                    Command="{Binding DataContext.SetToolOverrideCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" Margin="0,0,6,0" />
+                                            <Button Content="Reset" Style="{StaticResource SecondaryButtonStyle}" MinHeight="24" Padding="8,2"
+                                                    Command="{Binding DataContext.ClearToolOverrideCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding DisplayName}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,8,0" />
+                                                <controls:StatusBadge Text="{Binding Source}" Tone="Info" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding ResolvedPath, FallbackValue='Not detected on workstation'}" Style="{StaticResource MonospaceTextStyle}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Import, Export & Legacy Migration -->
+            <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="Storage, Backup &amp; Legacy Migration" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,2">
+                        <Run Text="Data Directory: " FontWeight="SemiBold" /><Run Text="{Binding DataDirectory, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,10">
+                        <Run Text="SQLite Database: " FontWeight="SemiBold" /><Run Text="{Binding DatabasePath, Mode=OneWay}" />
+                    </TextBlock>
+
+                    <WrapPanel>
+                        <Button Content="Import Config JSON..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ImportConfigJsonCommand}" Margin="0,0,8,6" />
+                        <Button Content="Import Legacy DevCompass Folder..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ImportLegacyDevCompassFolderCommand}" Margin="0,0,8,6" />
+                        <Button Content="Import Legacy Dev Doctor DB..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ImportLegacyDevDoctorDatabaseCommand}" Margin="0,0,8,6" />
+                        <Button Content="Export Sanitized Config JSON..." Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ExportSanitizedConfigCommand}" Margin="0,0,8,6" />
+                    </WrapPanel>
+
+                    <TextBlock Text="{Binding ImportStatusMessage}"
+                               Style="{StaticResource BodyTextStyle}"
+                               Visibility="{Binding ImportStatusMessage, Converter={StaticResource StringVisibilityConverter}}"
+                               Margin="0,6,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Diagnostics -->
+            <Border Style="{StaticResource SurfaceCardStyle}"
+                    Visibility="{Binding Diagnostics, Converter={StaticResource NullVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="Runtime Diagnostics" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,2">
+                        <Run Text="DevMaster Version: " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.AppVersion, Mode=OneWay}" />
+                        <Run Text="  •  Runtime: " /><Run Text="{Binding Diagnostics.RuntimeDescription, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,8">
+                        <Run Text="Projects: " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.ProjectCount, Mode=OneWay}" />
+                        <Run Text="  •  Scans: " /><Run Text="{Binding Diagnostics.ScanHistoryCount, Mode=OneWay}" />
+                        <Run Text="  •  Installs: " /><Run Text="{Binding Diagnostics.InstallHistoryCount, Mode=OneWay}" />
+                        <Run Text="  •  Active Runs: " /><Run Text="{Binding Diagnostics.ActiveRunCount, Mode=OneWay}" />
+                    </TextBlock>
+                    <ListBox ItemsSource="{Binding Diagnostics.RecentLogLines}"
+                             MaxHeight="200"
+                             FontFamily="{StaticResource MonoFontFamily}"
+                             FontSize="11.5" />
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

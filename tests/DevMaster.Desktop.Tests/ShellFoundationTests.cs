@@ -82,9 +82,10 @@ public sealed class ShellFoundationTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, recursive: true);
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
             }
         }
     }

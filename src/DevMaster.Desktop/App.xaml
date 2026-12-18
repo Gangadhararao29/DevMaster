@@ -17,6 +17,8 @@
 
             <conv:BoolToVisibilityConverter x:Key="BoolVisibilityConverter" />
             <conv:StringNullOrEmptyToVisibilityConverter x:Key="StringVisibilityConverter" />
+            <conv:NullToVisibilityConverter x:Key="NullVisibilityConverter" />
+            <conv:CountToVisibilityConverter x:Key="CountVisibilityConverter" />
             <conv:ToneToForegroundConverter x:Key="ToneForegroundConverter" />
             <conv:ToneToBackgroundConverter x:Key="ToneBackgroundConverter" />
 

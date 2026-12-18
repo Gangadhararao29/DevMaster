@@ -1,0 +1,169 @@
+<ui:FluentWindow x:Class="DevMaster.Desktop.Controls.ProjectWizardDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:DevMaster.Desktop.Controls"
+                 Title="New Project Wizard"
+                 Width="760"
+                 Height="600"
+                 MinWidth="680"
+                 MinHeight="520"
+                 WindowStartupLocation="CenterOwner"
+                 Background="{DynamicResource SurfaceBrush}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock x:Name="StepTitleText" Style="{StaticResource PageTitleTextStyle}" FontSize="20" Text="Step 1 of 5 — Project Details" />
+            <TextBlock x:Name="StepSubtitleText" Style="{StaticResource PageDescriptionTextStyle}" Text="Name and describe your workspace before scanning its root folder." />
+        </StackPanel>
+
+        <Border Grid.Row="1"
+                Background="{DynamicResource SurfaceSecondaryBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="10,8"
+                Margin="0,0,0,14">
+            <UniformGrid Columns="5">
+                <TextBlock x:Name="Pill1" Text="1. Details" HorizontalAlignment="Center" FontWeight="SemiBold" />
+                <TextBlock x:Name="Pill2" Text="2. Root &amp; Scan" HorizontalAlignment="Center" Opacity="0.6" />
+                <TextBlock x:Name="Pill3" Text="3. Repositories" HorizontalAlignment="Center" Opacity="0.6" />
+                <TextBlock x:Name="Pill4" Text="4. Environments" HorizontalAlignment="Center" Opacity="0.6" />
+                <TextBlock x:Name="Pill5" Text="5. Review" HorizontalAlignment="Center" Opacity="0.6" />
+            </UniformGrid>
+        </Border>
+
+        <!-- Step Panels -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <Grid>
+                <!-- Step 1: Details -->
+                <StackPanel x:Name="Step1Panel">
+                    <TextBlock Text="Project Name *" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBox x:Name="ProjectNameBox" Margin="0,0,0,12" />
+
+                    <TextBlock Text="Description" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBox x:Name="ProjectDescriptionBox" Height="64" AcceptsReturn="True" TextWrapping="Wrap" Margin="0,0,0,12" />
+
+                    <TextBlock Text="Tags (comma-separated)" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBox x:Name="ProjectTagsBox" Margin="0,0,0,12" />
+
+                    <TextBlock Text="Notes" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBox x:Name="ProjectNotesBox" Height="64" AcceptsReturn="True" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <!-- Step 2: Root Folder & Discovery -->
+                <StackPanel x:Name="Step2Panel" Visibility="Collapsed">
+                    <TextBlock Text="Root Folder *" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="RootPathBox" Grid.Column="0" Margin="0,0,8,0" />
+                        <Button Grid.Column="1" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Click="OnBrowseRootClick" Margin="0,0,8,0" />
+                        <Button x:Name="DiscoverBtn" Grid.Column="2" Content="Scan Folder" Style="{StaticResource PrimaryButtonStyle}" Click="OnScanRootClick" />
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10" x:Name="DiscoveryProgressRow" Visibility="Collapsed">
+                        <ProgressBar IsIndeterminate="True" Width="180" Height="6" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBlock Text="Scanning folders, Git repositories, and runnable targets..." VerticalAlignment="Center" />
+                        <Button Content="Cancel Scan" Style="{StaticResource SecondaryButtonStyle}" Click="OnCancelScanClick" Margin="10,0,0,0" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="DiscoverySummaryText" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+
+                    <ListBox x:Name="DiscoveryWarningsList" Visibility="Collapsed" MaxHeight="90" Margin="0,0,0,8" />
+
+                    <TextBlock Text="Detected Runnable Targets" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,6,0,4" />
+                    <ListBox x:Name="RunnablePreviewList" MaxHeight="170" />
+                </StackPanel>
+
+                <!-- Step 3: Repositories -->
+                <StackPanel x:Name="Step3Panel" Visibility="Collapsed">
+                    <DockPanel Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="+ Add Repo" Style="{StaticResource SecondaryButtonStyle}" Click="OnAddManualRepoClick" />
+                        <TextBlock Text="Select repositories to include in this workspace." Style="{StaticResource PageDescriptionTextStyle}" VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <ItemsControl x:Name="ReposItemsControl">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,0,8" Padding="10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="130" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox Grid.Column="0" IsChecked="{Binding Included}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" />
+                                            <TextBox Text="{Binding LocalPath, UpdateSourceTrigger=PropertyChanged}" FontSize="11.5" Opacity="0.8" />
+                                        </StackPanel>
+                                        <ComboBox Grid.Column="2" SelectedValue="{Binding Type}" SelectedValuePath="Content" Margin="0,0,8,0" VerticalAlignment="Center">
+                                            <ComboBoxItem Content="api" />
+                                            <ComboBoxItem Content="ui" />
+                                            <ComboBoxItem Content="database" />
+                                            <ComboBoxItem Content="worker" />
+                                            <ComboBoxItem Content="shared-library" />
+                                            <ComboBoxItem Content="other" />
+                                        </ComboBox>
+                                        <ComboBox Grid.Column="3" SelectedValue="{Binding Ide}" SelectedValuePath="Content" VerticalAlignment="Center">
+                                            <ComboBoxItem Content="visualStudio" />
+                                            <ComboBoxItem Content="vsCode" />
+                                            <ComboBoxItem Content="ssms" />
+                                            <ComboBoxItem Content="none" />
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- Step 4: Environments -->
+                <StackPanel x:Name="Step4Panel" Visibility="Collapsed">
+                    <TextBlock Text="Starter Environments" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <CheckBox x:Name="IncludeDevCheck" Content="DEV (Development)" IsChecked="True" Margin="0,0,0,6" />
+                    <CheckBox x:Name="IncludeQaCheck" Content="QA (Quality Assurance)" IsChecked="True" Margin="0,0,0,6" />
+                    <CheckBox x:Name="IncludeUatCheck" Content="UAT (Staging / User Acceptance)" IsChecked="False" Margin="0,0,0,6" />
+                    <CheckBox x:Name="IncludeProdCheck" Content="PROD (Production — guarded with confirmation prompts)" IsChecked="True" Margin="0,0,0,14" />
+
+                    <TextBlock Text="Optional DEV URL" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBox x:Name="DevUrlBox" />
+                </StackPanel>
+
+                <!-- Step 5: Review -->
+                <StackPanel x:Name="Step5Panel" Visibility="Collapsed">
+                    <Border Style="{StaticResource SurfaceCardStyle}" Padding="14">
+                        <TextBlock x:Name="ReviewSummaryText" TextWrapping="Wrap" Style="{StaticResource BodyTextStyle}" />
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <TextBlock x:Name="ErrorText"
+                   Grid.Row="3"
+                   Foreground="{DynamicResource DangerBrush}"
+                   TextWrapping="Wrap"
+                   Visibility="Collapsed"
+                   Margin="0,8,0,0" />
+
+        <DockPanel Grid.Row="4" Margin="0,14,0,0">
+            <Button DockPanel.Dock="Left" Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" Click="OnCancelClick" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="BackBtn" Content="Back" Style="{StaticResource SecondaryButtonStyle}" Click="OnBackClick" IsEnabled="False" Margin="0,0,8,0" />
+                <Button x:Name="NextBtn" Content="Next" Style="{StaticResource PrimaryButtonStyle}" Click="OnNextClick" />
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</ui:FluentWindow>

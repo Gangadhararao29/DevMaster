@@ -1,12 +1,18 @@
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
+using DevMaster.Application.Discovery;
+using DevMaster.Application.Projects;
+using DevMaster.Application.Runs;
 using DevMaster.Core.Common;
 using DevMaster.Core.Enums;
 using DevMaster.Core.Interfaces;
 using DevMaster.Desktop.Services;
 using DevMaster.Desktop.ViewModels;
+using DevMaster.Infrastructure.Diagnostics;
+using DevMaster.Infrastructure.Launch;
 using DevMaster.Infrastructure.Logging;
 using DevMaster.Infrastructure.Persistence;
+using DevMaster.Infrastructure.Runs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Serilog;
@@ -17,6 +23,7 @@ public partial class App : System.Windows.Application
 {
     private ServiceProvider? _serviceProvider;
     private SingleInstanceManager? _singleInstance;
+    private SystemTrayService? _trayService;
     private Serilog.Core.Logger? _serilogLogger;
 
     public IServiceProvider Services => _serviceProvider
@@ -38,7 +45,21 @@ public partial class App : System.Windows.Application
 
         services.AddSingleton(paths);
         services.AddSingleton<IDesktopSettingsService, DesktopSettingsService>();
-        services.AddSingleton<IRunTracker, NullRunTracker>();
+        services.AddSingleton<IDevMasterStore, DevMasterSqliteStore>();
+        services.AddSingleton<IConfigTransferService, ConfigTransferService>();
+        services.AddSingleton<ILegacyMigrationService, LegacyMigrationService>();
+
+        services.AddSingleton<IProjectDiscoveryService, ProjectDiscoveryService>();
+        services.AddSingleton<IRepositoryReadmeService, RepositoryReadmeService>();
+        services.AddSingleton<IRunCommandBuilder, RunCommandBuilder>();
+        services.AddSingleton<ISampleProjectService, SampleProjectService>();
+        services.AddSingleton<ILaunchToolDetector, LaunchToolDetector>();
+        services.AddSingleton<ILaunchService, LaunchService>();
+        services.AddSingleton<RunManager>();
+        services.AddSingleton<IRunManager>(sp => sp.GetRequiredService<RunManager>());
+        services.AddSingleton<IRunTracker>(sp => sp.GetRequiredService<RunManager>());
+        services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
+        services.AddSingleton<SystemTrayService>();
 
         services.AddSingleton<IThemeService, ThemeService>();
         services.AddSingleton<INavigationService, NavigationService>();
@@ -48,6 +69,8 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IFolderPicker>(sp => sp.GetRequiredService<WpfDialogPickerService>());
         services.AddSingleton<IFilePicker>(sp => sp.GetRequiredService<WpfDialogPickerService>());
         services.AddSingleton<IClipboardService, WpfClipboardService>();
+        services.AddSingleton<IDialogService, WpfDialogService>();
+        services.AddSingleton<WorkspaceSessionState>();
 
         services.AddSingleton<OverviewViewModel>();
         services.AddSingleton<WorkspacesViewModel>();
@@ -116,6 +139,19 @@ public partial class App : System.Windows.Application
                 Dispatcher.Invoke(() => mainWindow.ActivateFromTrayOrExternal());
             });
 
+            _trayService = _serviceProvider.GetRequiredService<SystemTrayService>();
+            _trayService.Initialize(mainWindow, async () =>
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    mainWindow.Close();
+                    if (!mainWindow.IsVisible || ShutdownMode == ShutdownMode.OnExplicitShutdown)
+                    {
+                        Shutdown();
+                    }
+                });
+            });
+
             mainWindow.Show();
         }
         catch (Exception ex)
@@ -152,6 +188,7 @@ public partial class App : System.Windows.Application
         }
         finally
         {
+            _trayService?.Dispose();
             _singleInstance?.Dispose();
             _serilogLogger?.Dispose();
             base.OnExit(e);
