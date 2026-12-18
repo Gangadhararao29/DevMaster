@@ -1,6 +1,0 @@
-{
-  "name": "Dev Doctor",
-  "description": "Local-first developer environment diagnostic tool that checks machine runtimes against project requirements and verifies fixes.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

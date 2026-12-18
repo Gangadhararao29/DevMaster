@@ -1,6 +1,0 @@
-{
-  "summary": "Implementation plan for Dev Doctor adapted to Node.js/TypeScript, Express 4, React + Vite, and Vitest, following the M1-first milestone cadence and Windows Single Executable (.exe) + .bat packaging strategy.",
-  "updatedAt": "2026-12-16T07:07:41.599581073Z",
-  "requestFeedback": true,
-  "userFacing": true
-}

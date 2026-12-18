@@ -1,59 +1,51 @@
-# Dev Doctor
+# DevMaster
 
-Dev Doctor is a local-first, Windows-first developer environment diagnostic and setup assistant. It inspects installed SDKs, runtimes, and CLI tools, compares them against project manifests and developer profiles, generates safe version-aware remediation plans, executes approved installations with live verification, and persists diagnostic history locally in SQLite.
+**DevMaster** is a unified, native Windows desktop application (C#, .NET 10, WPF + WPF-UI Fluent Design) combining **DevCompass** workspace & environment orchestration with **Dev Doctor** workstation diagnostics, project readiness, dependency & security intelligence, WinGet setup automation, profiles, history, and CLI tooling.
 
-## Features
+No Node.js runtime, no embedded web server (Kestrel/Express), and no browser/WebView UI dependencies are required at runtime.
 
-- **System Overview & Detection Engine**: Scans `.NET SDK`, `Node.js`, `npm`, `Git`, `VS Code`, `Python`, `Docker`, and `Angular CLI` across `PATH`, registry `PATH`, known installation directories, and version managers (`nvm`, `fnm`, `volta`, `n`). Reports explicit outcomes (`Installed`, `Missing`, `Unknown`, `Unhealthy`, `Conflict`), architecture, installation source, runtime health, and broken or shadowed `PATH` entries.
-- **Project Doctor**: Read-only traversal of project repositories (bounded depth, file-size limits, safe symlink handling, zero script execution) across `.NET` (`global.json`, `*.csproj`, `*.sln`, `Directory.Build.props`), JavaScript/TypeScript (`package.json`, lockfiles, `.nvmrc`, `.node-version`, `angular.json`), Python (`pyproject.toml`, `requirements.txt`, `.python-version`), DevOps (`Dockerfile`, `compose.yaml`, Kubernetes, Helm), and Java (`pom.xml`, `build.gradle`, Gradle wrapper).
-- **Setup Assistant**: Generates server-verified remediation plans from the built-in tool catalogue with explicit package IDs, target versions, exact command arguments, privilege indicators, plan expiration, one-time execution guards, live SSE logs, cancellation, retry, `PATH` refresh, and post-install version verification.
-- **Development Profiles**: Built-in and customizable developer profiles (`.NET Developer`, `Angular Developer`, `Full Stack Developer`, `DevOps Developer`, `Python Developer`) with operational health checks.
-- **Reports & History**: Local SQLite persistence for scans, project checks, and installation outcomes, with export to JSON, Markdown, WinGet DSC YAML, and Team Environment Manifests.
-- **CLI & Standalone Windows Executable**: Full CLI (`scan`, `check`, `profile`, `report`, `serve`) and Node.js Single Executable Application (SEA) packaging via `scripts/package-windows.mjs`.
+---
 
-## Architecture
+## Core Capabilities
+
+### Workspaces & Launch Orchestration
+- **Overview Dashboard**: Live workstation health summary, recent projects, running child processes with one-click Stop, recent activity feed, and quick actions.
+- **Workspaces & Guided 5-Step Wizard**: Create, search, star/favourite, scan root folders (Git repos, `.csproj`/`.sln`, `package.json`, folders), or load the interactive Sample Project.
+- **Project Workspace**: Repository launcher (`Visual Studio`, `VS Code`, Terminal, Folder, GitHub branch), `Markdig`-rendered native `FlowDocument` README viewer with clickable heading outline & local relative image assets, runnable `.NET`/`npm`/`pnpm`/`yarn` targets with SHA-256 one-time command approval, and DEV/QA/PROD environment resource launcher with explicit production confirmation.
+- **Project Editor**: Tabbed editing for Details, Repositories & Commands, Folders, Environments & Resources, with optimistic revision conflict detection.
+- **Active Runs**: Live stdout/stderr console viewer backed by bounded ring buffers and **Windows Job Objects** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) for deterministic process-tree cleanup.
+
+### Workstation Diagnostics & Dependency Intelligence
+- **System Doctor**: Detects 20+ developer tools (`.NET SDK`, `Node.js`, `npm`, `pnpm`, `Yarn`, `Git`, `Python`, `Docker`, `VS Code`, `Visual Studio`, `SSMS`, `Azure CLI`, `GitHub CLI`, `kubectl`, `Helm`, `Terraform`, `Java`, `Gradle`, `PowerShell 7`, `WinGet`), filters 0-byte Windows Store alias stubs, diagnoses PATH shadows & Registry drift, and checks official `.NET` & `Node.js` feeds.
+- **Project Doctor**: Bounded read-only project requirement checks (`global.json` `rollForward`, `.csproj` TFMs, `.nvmrc`, `engines.node`, `Dockerfile`, Python, Terraform, Helm, Java) plus full npm/pnpm/yarn/NuGet/CPM lockfile dependency inventory, compatibility, outdated updates, security advisories (`npm` bulk advisory + `dotnet list package --vulnerable`), and approval-gated updates.
+- **Setup Assistant**: WinGet package availability checks + 15-minute remediation plans executed via `Microsoft.WinGet.Client` (`-Mode Silent`) with controlled `winget.exe` CLI fallback, `npm` global support, registry PATH refresh, and post-install verification.
+- **Development Profiles**: 5 built-in profiles (`.NET Developer`, `Angular Developer`, `Full Stack Developer`, `DevOps Developer`, `Python Developer`) plus custom editable & JSON-importable profiles.
+- **History & Scan Diff / Reports**: Historical scans & installations in SQLite, machine scan comparison diffs, and exports in JSON, Markdown, WinGet DSC YAML (`configuration.dsc.yaml`), and Team Manifest JSON.
+- **Settings & Legacy Migration**: Light/Dark Fluent themes, tool executable overrides, sanitized config export/import, legacy DevCompass `config.json`/`state.json` import, legacy Dev Doctor SQLite import, and runtime diagnostics.
+
+---
+
+## Companion CLI (`DevMaster.Cli.exe`)
 
 ```text
-src/
-├── DevDoctor.Core/            # Pure TypeScript domain logic (zero Node OS imports)
-├── DevDoctor.Infrastructure/  # ProcessRunner, NodeFileSystem, Registry, WinGet, SQLite, Feeds
-├── DevDoctor.App/             # Express API, session auth, Host/Origin guards, SSE streaming
-├── DevDoctor.Cli/             # CLI commands sharing Core & Infrastructure services
-├── api/                       # Typed browser API client
-└── components/                # React 19 + Tailwind CSS 4 workbench views
-tests/                         # Vitest suite with fake OS/process/filesystem adapters
+DevMaster.Cli scan [--json] [--offline] [--strict]
+DevMaster.Cli check <folder> [--json] [--deps] [--offline]
+DevMaster.Cli deps <folder> [--json] [--offline]
+DevMaster.Cli profile list [--json]
+DevMaster.Cli profile check <id-or-name> [--json] [--offline]
+DevMaster.Cli report export [--format json|markdown|winget|manifest] [--out <file>] [--project <folder>] [--deps] [--profile <id>] [--offline]
 ```
 
-## Quick Start
+---
 
-```bash
-npm install
-npm run dev
+## Building, Testing & Packaging
+
+```powershell
+# Run build, all tests (Release), and create self-contained win-x64 ZIP
+.\build.ps1
 ```
 
-Or run the CLI directly:
-
-```bash
-npm run scan -- --json
-npm run check -- . --json
-npx tsx src/DevDoctor.Cli/index.ts profile list
-npx tsx src/DevDoctor.Cli/index.ts serve
-```
-
-## Scripts
-
-| Command | Description |
-| --- | --- |
-| `npm run dev` | Starts local Express + Vite dev server on port 3000 |
-| `npm run lint` | Runs TypeScript type checking (`tsc --noEmit`) |
-| `npm test` | Runs Vitest unit & integration test suite |
-| `npm run build` | Builds the production React bundle into `dist/` |
-| `npm run package:win` | Builds standalone Windows bundle, SEA blob, checksums, and release archive |
-
-## Security Model
-
-- Standalone server binds strictly to `127.0.0.1` on an ephemeral port (`0`).
-- Per-session random Bearer token injected into HTML in memory (never passed in query strings).
-- `Host` and `Origin` header validation on every request.
-- Controlled `spawn(..., { shell: false })` with discrete argument arrays; project scripts are never executed during analysis.
-- Bounded directory traversal, file-size limits, installer timeouts, bounded logs, and parameterized SQLite queries.
+Outputs:
+- `artifacts\publish\win-x64\DevMaster.exe`
+- `artifacts\publish\win-x64\DevMaster.Cli.exe`
+- `artifacts\DevMaster-win-x64.zip`
