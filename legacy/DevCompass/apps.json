@@ -1,0 +1,16 @@
+{
+  "apps": [
+    {
+      "name": "sample-app",
+      "repos": {
+        "frontend": "C:\\src\\sample-ui",
+        "backend": "C:\\src\\sample-api"
+      },
+      "environments": {
+        "dev":  { "url": "https://dev.example.com/sample",  "iisServer": "DEVWEB01",  "sqlServer": "DEVSQL01",  "database": "SampleDb" },
+        "qa":   { "url": "https://qa.example.com/sample",   "iisServer": "QAWEB01",   "sqlServer": "QASQL01",   "database": "SampleDb" },
+        "prod": { "url": "https://prod.example.com/sample", "iisServer": "PRODWEB01", "sqlServer": "PRODSQL01", "database": "SampleDb" }
+      }
+    }
+  ]
+}

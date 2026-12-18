@@ -1,0 +1,7 @@
+bin/
+obj/
+artifacts/
+.vs/
+*.user
+src/DevCompass.App/ui/node_modules/
+src/DevCompass.App/ui/dist/

@@ -1,0 +1,127 @@
+name: Monthly CD Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cd-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute year-month release version
+        shell: pwsh
+        run: |
+          $version = (Get-Date).ToUniversalTime().ToString('yy.MM')
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Release version: $version"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'src/DevCompass.App/ui/package-lock.json'
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build, test, and package DevCompass
+        shell: pwsh
+        run: |
+          .\build.ps1 -Version $env:RELEASE_VERSION -CleanUiInstall
+
+      - name: Upload package to monthly GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_VERSION
+          $releaseTitle = "Devcompass v$tag"
+          $zipName = "DevCompass-v$tag-win-x64.zip"
+          $zipPath = "artifacts/$zipName"
+          if (-not (Test-Path $zipPath)) {
+            throw "Expected release package not found at $zipPath"
+          }
+
+          $prevTag = git tag --list '[0-9][0-9].[0-9][0-9]' --sort=-v:refname |
+            Where-Object { $_ -lt $tag } |
+            Select-Object -First 1
+
+          if ($prevTag) {
+            $commits = @(git log "$prevTag..$env:GITHUB_SHA" --no-merges --pretty=format:'- `%h` %s (%an)')
+            $compareLine = "**Full Changelog:** https://github.com/$env:GITHUB_REPOSITORY/compare/$prevTag...$tag"
+          }
+          else {
+            $monthStart = (Get-Date).ToUniversalTime().ToString('yyyy-MM-01T00:00:00Z')
+            $commits = @(git log $env:GITHUB_SHA --since="$monthStart" --no-merges --pretty=format:'- `%h` %s (%an)')
+            $compareLine = $null
+          }
+
+          if (-not $commits -or $commits.Count -eq 0) {
+            $commits = @(git log -n 1 $env:GITHUB_SHA --pretty=format:'- `%h` %s (%an)')
+          }
+
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          $timestamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss UTC')
+          $noteLines = @(
+            "Monthly rolling release for **$releaseTitle**."
+            ""
+            "- **Latest build:** ``$shortSha`` ($timestamp)"
+            "- **Package:** ``$zipName``"
+            ""
+            "### Changes"
+          ) + $commits
+
+          if ($compareLine) {
+            $noteLines += @("", $compareLine)
+          }
+
+          $notesPath = "artifacts/release-notes.md"
+          $noteLines -join "`n" | Out-File -FilePath $notesPath -Encoding utf8
+
+          git tag -f $tag $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw "git tag failed with exit code $LASTEXITCODE" }
+          git push -f origin "refs/tags/$tag"
+          if ($LASTEXITCODE -ne 0) { throw "git push tag failed with exit code $LASTEXITCODE" }
+
+          $releaseExists = $false
+          $prevErrPref = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          try {
+            $null = & gh release view $tag --json tagName 2>&1
+            if ($LASTEXITCODE -eq 0) {
+              $releaseExists = $true
+            }
+          }
+          catch {
+            $releaseExists = $false
+          }
+          $ErrorActionPreference = $prevErrPref
+
+          if ($releaseExists) {
+            gh release upload $tag $zipPath --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE" }
+            gh release edit $tag --title $releaseTitle --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed with exit code $LASTEXITCODE" }
+          }
+          else {
+            gh release create $tag $zipPath --title $releaseTitle --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }
+          }
