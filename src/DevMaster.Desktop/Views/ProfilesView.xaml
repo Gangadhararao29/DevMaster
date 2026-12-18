@@ -2,13 +2,139 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:DevMaster.Desktop.Controls">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="{StaticResource PagePadding}">
-            <controls:PageHeader Title="Profiles"
-                                 Description="Evaluate workstation readiness against built-in and custom developer tool profiles." />
-            <controls:EmptyState IconSymbol="PeopleCommunity24"
-                                 Title="Developer Profiles Pending"
-                                 Description="Built-in (.NET, Angular, Full Stack, DevOps, Python) and custom profiles will be wired in Phase 5." />
-        </StackPanel>
-    </ScrollViewer>
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <controls:PageHeader Grid.Row="0"
+                             Title="Development Profiles"
+                             Description="Evaluate machine readiness against the 5 built-in or custom developer workstation profiles.">
+            <controls:PageHeader.ActionsContent>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Import Profile" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ImportCustomProfileCommand}" Margin="0,0,8,0" />
+                    <Button Content="Export JSON" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ExportSelectedProfileCommand}" Margin="0,0,8,0" />
+                    <Button Content="Duplicate Custom" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding DuplicateAsCustomCommand}" Margin="0,0,8,0" />
+                    <Button Content="Check Workstation" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding CheckWorkstationCommand}" />
+                </StackPanel>
+            </controls:PageHeader.ActionsContent>
+        </controls:PageHeader>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <ListBox Grid.Column="0"
+                     ItemsSource="{Binding Profiles}"
+                     SelectedItem="{Binding SelectedProfile, Mode=TwoWay}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,2">
+                                    <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding IsBuiltIn, StringFormat='BuiltIn:{0}'}" Tone="Info"
+                                                          Visibility="{Binding IsBuiltIn, Converter={StaticResource BoolVisibilityConverter}}" />
+                                    <TextBlock Text="{Binding Name}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding Description}" Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                <StackPanel Visibility="{Binding SelectedProfile, Converter={StaticResource NullVisibilityConverter}}">
+                    <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,0,12"
+                            Visibility="{Binding ValidationReport, Converter={StaticResource NullVisibilityConverter}}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding ValidationReport.Ready, StringFormat='Ready: {0}'}" Tone="Success" />
+                                <TextBlock Style="{StaticResource SectionHeadingTextStyle}">
+                                    <Run Text="{Binding ValidationReport.Profile.Name, Mode=OneWay}" />
+                                    <Run Text=" — " />
+                                    <Run Text="{Binding ValidationReport.RequiredSatisfied, Mode=OneWay}" />
+                                    <Run Text="/" />
+                                    <Run Text="{Binding ValidationReport.RequiredTotal, Mode=OneWay}" />
+                                    <Run Text=" required satisfied" />
+                                </TextBlock>
+                            </DockPanel>
+
+                            <ItemsControl ItemsSource="{Binding CheckItems}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <controls:StatusBadge Text="{Binding Status}" Tone="Info" Margin="0,0,8,0" />
+                                                    <Button Content="Fix" Style="{StaticResource SecondaryButtonStyle}" MinHeight="24" Padding="8,2"
+                                                            Command="{Binding DataContext.FixToolInSetupAssistantCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                </StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold">
+                                                        <Run Text="{Binding DisplayName, Mode=OneWay}" />
+                                                        <Run Text="  (" />
+                                                        <Run Text="{Binding Rule.CompatibleRange, Mode=OneWay}" />
+                                                        <Run Text=")" />
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding Summary}" Style="{StaticResource MetadataTextStyle}" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Profile Rules / Custom Editor -->
+                    <Border Style="{StaticResource SurfaceCardStyle}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
+                                            Visibility="{Binding IsCustomSelected, Converter={StaticResource BoolVisibilityConverter}}">
+                                    <Button Content="+ Rule" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding AddCustomRuleCommand}" Margin="0,0,6,0" />
+                                    <Button Content="Save Custom" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCustomChangesCommand}" Margin="0,0,6,0" />
+                                    <Button Content="Delete" Style="{StaticResource DestructiveButtonStyle}" Command="{Binding DeleteCustomProfileCommand}" />
+                                </StackPanel>
+                                <TextBlock Text="Profile Tool Rules" Style="{StaticResource SectionHeadingTextStyle}" VerticalAlignment="Center" />
+                            </DockPanel>
+
+                            <StackPanel Visibility="{Binding IsCustomSelected, Converter={StaticResource BoolVisibilityConverter}}" Margin="0,0,0,8">
+                                <TextBox Text="{Binding CustomName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+                                <TextBox Text="{Binding CustomDescription, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+
+                            <ItemsControl ItemsSource="{Binding CustomRules}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="140" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Grid.Column="0" Text="{Binding ToolId, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBox Grid.Column="2" Text="{Binding CompatibleRange, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBox Grid.Column="4" Text="{Binding RecommendedVersion, UpdateSourceTrigger=PropertyChanged}" />
+                                            <CheckBox Grid.Column="6" Content="Required" IsChecked="{Binding Required}" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
 </UserControl>

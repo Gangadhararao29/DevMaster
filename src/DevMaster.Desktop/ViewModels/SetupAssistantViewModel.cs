@@ -1,0 +1,192 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DevMaster.Core.Enums;
+using DevMaster.Core.Interfaces;
+using DevMaster.Core.Models;
+using DevMaster.Desktop.Services;
+
+namespace DevMaster.Desktop.ViewModels;
+
+public sealed partial class SetupAssistantViewModel : ObservableObject
+{
+    private readonly IToolCatalogue _catalogue;
+    private readonly IToolScanner _scanner;
+    private readonly IProjectAnalyzer _projectAnalyzer;
+    private readonly IPlanGenerator _planGenerator;
+    private readonly IWinGetActionExecutor _executor;
+    private readonly IDevMasterStore _store;
+    private readonly IDialogService _dialogService;
+    private readonly INavigationService _navigation;
+    private readonly INotificationService _notifications;
+    private readonly WorkspaceSessionState _session;
+
+    [ObservableProperty] private ToolDefinition? _selectedTool;
+    [ObservableProperty] private string _targetVersion = string.Empty;
+    [ObservableProperty] private string _actionKind = "install";
+    [ObservableProperty] private bool _isWorking;
+    [ObservableProperty] private PackageAvailabilityResult? _availability;
+    [ObservableProperty] private RemediationPlan? _currentPlan;
+    [ObservableProperty] private PlanAction? _selectedAction;
+
+    public IReadOnlyList<ToolDefinition> AvailableTools { get; }
+    public ObservableCollection<PlanAction> PlanActions { get; } = [];
+    public ObservableCollection<string> SelectedActionLogs { get; } = [];
+
+    public SetupAssistantViewModel(
+        IToolCatalogue catalogue,
+        IToolScanner scanner,
+        IProjectAnalyzer projectAnalyzer,
+        IPlanGenerator planGenerator,
+        IWinGetActionExecutor executor,
+        IDevMasterStore store,
+        IDialogService dialogService,
+        INavigationService navigation,
+        INotificationService notifications,
+        WorkspaceSessionState session)
+    {
+        _catalogue = catalogue;
+        _scanner = scanner;
+        _projectAnalyzer = projectAnalyzer;
+        _planGenerator = planGenerator;
+        _executor = executor;
+        _store = store;
+        _dialogService = dialogService;
+        _navigation = navigation;
+        _notifications = notifications;
+        _session = session;
+
+        AvailableTools = _catalogue.GetAllTools().Where(t => t.IsTrackableInSystemDoctor).ToList();
+        SelectedTool = AvailableTools.FirstOrDefault();
+
+        _navigation.Navigated += (_, key) =>
+        {
+            if (key == NavigationPageKey.SetupAssistant && !string.IsNullOrWhiteSpace(_session.SetupTargetToolId))
+            {
+                var target = AvailableTools.FirstOrDefault(t => t.Id.Equals(_session.SetupTargetToolId, StringComparison.OrdinalIgnoreCase));
+                if (target is not null)
+                {
+                    SelectedTool = target;
+                    GenerateSingleToolPlan();
+                }
+            }
+        };
+    }
+
+    partial void OnSelectedActionChanged(PlanAction? value)
+    {
+        SelectedActionLogs.Clear();
+        if (value is not null)
+        {
+            foreach (var l in value.Logs) SelectedActionLogs.Add(l);
+        }
+    }
+
+    [RelayCommand]
+    public async Task CheckAvailabilityAsync()
+    {
+        if (SelectedTool is null) return;
+        IsWorking = true;
+        try
+        {
+            Availability = await _executor.CheckAvailabilityAsync(SelectedTool.WinGetPackageId);
+            _notifications.Notify(
+                Availability.Available ? "Package Available" : "Package Check",
+                Availability.Message,
+                Availability.Available ? StatusTone.Success : StatusTone.Warning);
+        }
+        finally
+        {
+            IsWorking = false;
+        }
+    }
+
+    [RelayCommand]
+    public void GenerateSingleToolPlan()
+    {
+        if (SelectedTool is null) return;
+        var plan = _planGenerator.CreateToolInstallPlan(
+            SelectedTool.Id,
+            $"User requested {ActionKind} for {SelectedTool.DisplayName}",
+            string.IsNullOrWhiteSpace(TargetVersion) ? null : TargetVersion,
+            ActionKind);
+
+        ApplyPlan(plan);
+    }
+
+    [RelayCommand]
+    public async Task GeneratePlanFromProjectAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_session.DoctorTargetProjectPath) || !Directory.Exists(_session.DoctorTargetProjectPath))
+        {
+            _notifications.Notify("No project analyzed", "Analyze a project in Project Doctor first, or generate a single-tool plan above.", StatusTone.Info);
+            return;
+        }
+
+        IsWorking = true;
+        try
+        {
+            var scan = await _scanner.ScanAllAsync();
+            var analysis = await _projectAnalyzer.AnalyzeAsync(_session.DoctorTargetProjectPath!, scan.Tools);
+            var plan = _planGenerator.CreatePlan(analysis);
+            await _store.SaveRemediationPlanAsync(plan, "project-remediation");
+            ApplyPlan(plan);
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("Plan generation failed", ex.Message, StatusTone.Danger);
+        }
+        finally
+        {
+            IsWorking = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task ApproveAndExecuteActionAsync(PlanAction? action)
+    {
+        var target = action ?? SelectedAction;
+        if (target is null) return;
+
+        var cmdDisplay = $"{target.Command.Executable} {string.Join(' ', target.Command.Args)}";
+        var approved = await _dialogService.RequestApprovalAsync(
+            $"Approve Setup Action: {target.DisplayName}",
+            $"Reason: {target.Reason}\n\nVerification: {target.VerificationProcedure}",
+            cmdDisplay,
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            target.RequiresAdmin ? "Administrator elevation may be prompted by Windows UAC." : null,
+            "Approve & Install");
+
+        if (!approved) return;
+
+        IsWorking = true;
+        try
+        {
+            await _executor.ExecuteActionAsync(target, approved: true);
+            if (CurrentPlan is not null)
+            {
+                await _store.UpdateRemediationActionAsync(CurrentPlan.PlanId, target);
+            }
+
+            SelectedActionLogs.Clear();
+            foreach (var l in target.Logs) SelectedActionLogs.Add(l);
+
+            _notifications.Notify(
+                target.Status == PlanActionStatus.Verified ? "Action verified" : "Action finished",
+                target.Logs.LastOrDefault() ?? target.Status.ToString(),
+                target.Status == PlanActionStatus.Verified ? StatusTone.Success : StatusTone.Warning);
+        }
+        finally
+        {
+            IsWorking = false;
+        }
+    }
+
+    private void ApplyPlan(RemediationPlan plan)
+    {
+        CurrentPlan = plan;
+        PlanActions.Clear();
+        foreach (var act in plan.Actions) PlanActions.Add(act);
+        SelectedAction = PlanActions.FirstOrDefault();
+    }
+}

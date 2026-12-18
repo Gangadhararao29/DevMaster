@@ -5,10 +5,139 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:PageHeader Title="System Doctor"
-                                 Description="Inspect installed SDKs, CLI tools, multi-version precedence, PATH diagnostics, and release feeds." />
-            <controls:EmptyState IconSymbol="Stethoscope24"
-                                 Title="System Doctor Scanner Pending"
-                                 Description="Phase 5 will wire the native C# ToolScanner, PATH diagnostic engine, and release feed cache here." />
+                                 Description="Inspect workstation SDKs, runtimes, IDEs, CLI tools, PATH diagnostics, and official release feeds.">
+                <controls:PageHeader.ActionsContent>
+                    <StackPanel Orientation="Horizontal">
+                        <CheckBox Content="Offline Mode" IsChecked="{Binding OfflineMode}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <Button Content="Tool Overrides" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenToolOverridesSettingsCommand}" Margin="0,0,8,0" />
+                        <Button Content="Rescan Machine" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ForceScanCommand}" />
+                    </StackPanel>
+                </controls:PageHeader.ActionsContent>
+            </controls:PageHeader>
+
+            <!-- Summary Metric Cards -->
+            <UniformGrid Columns="4" Margin="0,0,0,12">
+                <controls:MetricCard Label="Overall Health"
+                                     Value="{Binding OverallHealthText}"
+                                     Detail="{Binding LastScannedText}"
+                                     Tone="{Binding OverallHealthTone}"
+                                     Margin="0,0,8,0" />
+                <controls:MetricCard Label="Installed Tools"
+                                     Value="{Binding InstalledCount}"
+                                     Detail="Detected on machine"
+                                     Tone="Success"
+                                     Margin="0,0,8,0" />
+                <controls:MetricCard Label="Attention Needed"
+                                     Value="{Binding IssueCount}"
+                                     Detail="Missing / Conflict / Stub"
+                                     Tone="Warning"
+                                     Margin="0,0,8,0" />
+                <controls:MetricCard Label="Release Feeds"
+                                     Value="{Binding DotNetFeedText}"
+                                     Detail="{Binding NodeFeedText, StringFormat='Node LTS: {0}'}"
+                                     Tone="Info" />
+            </UniformGrid>
+
+            <!-- Health Checks & Path Diagnostics -->
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Style="{StaticResource SurfaceCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="Environment Health Checks" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
+                        <ItemsControl ItemsSource="{Binding HealthChecks}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                                        <DockPanel>
+                                            <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding Status}" Tone="Info" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Summary}" Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="2" Style="{StaticResource SurfaceCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="PATH &amp; Registry Diagnostics" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
+                        <ItemsControl ItemsSource="{Binding PathFindings}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                                <controls:StatusBadge Text="{Binding Severity}" Tone="Warning" Margin="0,0,6,0" />
+                                                <TextBlock Text="{Binding Code}" Style="{StaticResource MonospaceTextStyle}" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Message}" Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Tool Inventory Filter & List -->
+            <Border Style="{StaticResource SurfaceCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <ComboBox DockPanel.Dock="Right"
+                                  Width="160"
+                                  ItemsSource="{Binding Categories}"
+                                  SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                                  Margin="10,0,0,0" />
+                        <controls:SearchBox Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Placeholder="Filter detected tools by name, ID, or path..." />
+                    </DockPanel>
+
+                    <ItemsControl ItemsSource="{Binding FilteredTools}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource CompactCardStyle}" Width="360" Margin="0,0,10,10">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,4">
+                                            <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding StatusText}" Tone="{Binding Tone}" />
+                                            <TextBlock Text="{Binding DisplayName}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                        </DockPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                            <TextBlock Text="{Binding ActiveVersionDisplay}" Style="{StaticResource MonospaceTextStyle}" FontWeight="SemiBold" Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding FeedHint}" Style="{StaticResource MetadataTextStyle}" Visibility="{Binding FeedHint, Converter={StaticResource StringVisibilityConverter}}" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding PathDisplay}" Style="{StaticResource MetadataTextStyle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding PathDisplay}" Margin="0,0,0,6" />
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right"
+                                                    Content="Install / Fix"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    MinHeight="24"
+                                                    Padding="8,2"
+                                                    Command="{Binding DataContext.OpenInSetupAssistantCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <TextBlock Text="{Binding SourceDisplay}" Style="{StaticResource MetadataTextStyle}" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

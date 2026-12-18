@@ -9,6 +9,7 @@
     <ProjectReference Include="..\..\src\DevMaster.Core\DevMaster.Core.csproj" />
     <ProjectReference Include="..\..\src\DevMaster.Application\DevMaster.Application.csproj" />
     <ProjectReference Include="..\..\src\DevMaster.Infrastructure\DevMaster.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\DevMaster.Cli\DevMaster.Cli.csproj" />
   </ItemGroup>
 
   <ItemGroup>

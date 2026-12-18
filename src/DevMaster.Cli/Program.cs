@@ -1,12 +1,10 @@
-using DevMaster.Core.Common;
-
 namespace DevMaster.Cli;
 
 public static class Program
 {
-    public static int Main(string[] args)
+    public static async Task<int> Main(string[] args)
     {
-        Console.WriteLine($"{DevMasterInfo.ProductName} CLI v{DevMasterInfo.Version}");
-        return 0;
+        using var provider = CliRunner.BuildServiceProvider();
+        return await CliRunner.ExecuteAsync(args, provider, Console.Out, Console.Error).ConfigureAwait(false);
     }
 }

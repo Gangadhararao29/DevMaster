@@ -2,13 +2,98 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:DevMaster.Desktop.Controls">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="{StaticResource PagePadding}">
-            <controls:PageHeader Title="Setup Assistant"
-                                 Description="Review remediation plans, approve exact commands, install or update via WinGet/npm, and verify PATH." />
-            <controls:EmptyState IconSymbol="Wrench24"
-                                 Title="Setup Assistant Ready"
-                                 Description="Phase 5 will wire package availability checks, approval lifecycle, WinGet execution, and verification here." />
-        </StackPanel>
-    </ScrollViewer>
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <controls:PageHeader Grid.Row="0"
+                             Title="Setup Assistant"
+                             Description="Verify package availability via WinGet, generate installation/update plans, and execute with explicit approval.">
+            <controls:PageHeader.ActionsContent>
+                <Button Content="Plan from Project Mismatches"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Command="{Binding GeneratePlanFromProjectCommand}" />
+            </controls:PageHeader.ActionsContent>
+        </controls:PageHeader>
+
+        <!-- Single Tool Planner -->
+        <Border Grid.Row="1" Style="{StaticResource SurfaceCardStyle}" Margin="0,0,0,12">
+            <StackPanel>
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="240" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="120" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <ComboBox Grid.Column="0" ItemsSource="{Binding AvailableTools}" SelectedItem="{Binding SelectedTool, Mode=TwoWay}" DisplayMemberPath="DisplayName" />
+                    <TextBox Grid.Column="2" Text="{Binding TargetVersion, UpdateSourceTrigger=PropertyChanged}" ToolTip="Optional exact version (e.g. 22.12.0)" />
+                    <ComboBox Grid.Column="4" SelectedValue="{Binding ActionKind}" SelectedValuePath="Content">
+                        <ComboBoxItem Content="install" />
+                        <ComboBoxItem Content="update" />
+                    </ComboBox>
+                    <Button Grid.Column="6" Content="Check WinGet" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding CheckAvailabilityCommand}" />
+                    <Button Grid.Column="8" Content="Build Plan" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding GenerateSingleToolPlanCommand}" />
+                </Grid>
+
+                <TextBlock Text="{Binding Availability.Message}"
+                           Style="{StaticResource MetadataTextStyle}"
+                           Visibility="{Binding Availability, Converter={StaticResource NullVisibilityConverter}}" />
+            </StackPanel>
+        </Border>
+
+        <!-- Remediation Actions & Execution Logs -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="420" />
+            </Grid.ColumnDefinitions>
+
+            <ListBox Grid.Column="0"
+                     ItemsSource="{Binding PlanActions}"
+                     SelectedItem="{Binding SelectedAction, Mode=TwoWay}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,4">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <controls:StatusBadge Text="{Binding Status}" Tone="Info" Margin="0,0,8,0" />
+                                        <Button Content="Approve &amp; Execute"
+                                                Style="{StaticResource PrimaryButtonStyle}"
+                                                MinHeight="24"
+                                                Padding="8,2"
+                                                Command="{Binding DataContext.ApproveAndExecuteActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding TargetDescription}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding Reason}" Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding VerificationProcedure}" Style="{StaticResource MetadataTextStyle}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <Border Grid.Column="2" Style="{StaticResource SurfaceCardStyle}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Execution &amp; Verification Logs" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
+                    <ListBox ItemsSource="{Binding SelectedActionLogs}"
+                             FontFamily="{StaticResource MonoFontFamily}"
+                             FontSize="11.5" />
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
 </UserControl>

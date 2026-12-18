@@ -1,0 +1,250 @@
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DevMaster.Core.Enums;
+using DevMaster.Core.Interfaces;
+using DevMaster.Core.Models;
+using DevMaster.Desktop.Services;
+
+namespace DevMaster.Desktop.ViewModels;
+
+public sealed partial class ProjectDoctorViewModel : ObservableObject
+{
+    private readonly IToolScanner _scanner;
+    private readonly IProjectAnalyzer _analyzer;
+    private readonly IProjectDependencyAnalyzer _depAnalyzer;
+    private readonly IDependencyExecutionService _depExecution;
+    private readonly IDevMasterStore _store;
+    private readonly IFolderPicker _folderPicker;
+    private readonly IDialogService _dialogService;
+    private readonly INavigationService _navigation;
+    private readonly INotificationService _notifications;
+    private readonly WorkspaceSessionState _session;
+
+    [ObservableProperty] private string _targetFolder = string.Empty;
+    [ObservableProperty] private ProjectRecord? _selectedSavedProject;
+    [ObservableProperty] private bool _offlineMode;
+    [ObservableProperty] private bool _isAnalyzing;
+    [ObservableProperty] private ProjectAnalysisReport? _analysisReport;
+    [ObservableProperty] private DependencyAnalysisReport? _dependencyReport;
+    [ObservableProperty] private DependencyExecutionPlan? _executionPlan;
+    [ObservableProperty] private string _dependencySearchQuery = string.Empty;
+    [ObservableProperty] private string _statusHeadline = "Select a saved project or browse a folder to inspect.";
+    [ObservableProperty] private StatusTone _headlineTone = StatusTone.Neutral;
+
+    public ObservableCollection<ProjectRecord> SavedProjects { get; } = [];
+    public ObservableCollection<RequirementCheckRow> RequirementChecks { get; } = [];
+    public ObservableCollection<NormalizedDependency> FilteredDependencies { get; } = [];
+    public ObservableCollection<NormalizedDependency> OutdatedDependencies { get; } = [];
+    public ObservableCollection<VulnerabilityFinding> Vulnerabilities { get; } = [];
+    public ObservableCollection<DependencyExecutionAction> ExecutionActions { get; } = [];
+
+    public bool HasAnalysis => AnalysisReport is not null;
+    public bool HasDependencies => DependencyReport is not null;
+    public bool CanFixMismatches => AnalysisReport is { Ready: false };
+
+    public ProjectDoctorViewModel(
+        IToolScanner scanner,
+        IProjectAnalyzer analyzer,
+        IProjectDependencyAnalyzer depAnalyzer,
+        IDependencyExecutionService depExecution,
+        IDevMasterStore store,
+        IFolderPicker folderPicker,
+        IDialogService dialogService,
+        INavigationService navigation,
+        INotificationService notifications,
+        WorkspaceSessionState session)
+    {
+        _scanner = scanner;
+        _analyzer = analyzer;
+        _depAnalyzer = depAnalyzer;
+        _depExecution = depExecution;
+        _store = store;
+        _folderPicker = folderPicker;
+        _dialogService = dialogService;
+        _navigation = navigation;
+        _notifications = notifications;
+        _session = session;
+
+        _navigation.Navigated += async (_, key) =>
+        {
+            if (key == NavigationPageKey.ProjectDoctor)
+            {
+                await InitializeAsync();
+            }
+        };
+    }
+
+    partial void OnSelectedSavedProjectChanged(ProjectRecord? value)
+    {
+        if (value is not null && !string.Equals(TargetFolder, value.RootPath, StringComparison.OrdinalIgnoreCase))
+        {
+            TargetFolder = value.RootPath;
+        }
+    }
+
+    partial void OnDependencySearchQueryChanged(string value) => ApplyDependencyFilter();
+
+    [RelayCommand]
+    public async Task InitializeAsync()
+    {
+        var projects = await _store.ListProjectsAsync();
+        SavedProjects.Clear();
+        foreach (var p in projects) SavedProjects.Add(p);
+
+        if (!string.IsNullOrWhiteSpace(_session.DoctorTargetProjectPath))
+        {
+            TargetFolder = _session.DoctorTargetProjectPath!;
+            SelectedSavedProject = SavedProjects.FirstOrDefault(p =>
+                p.Id == _session.DoctorTargetProjectId ||
+                p.RootPath.Equals(TargetFolder, StringComparison.OrdinalIgnoreCase));
+            await AnalyzeAllAsync();
+        }
+        else if (string.IsNullOrWhiteSpace(TargetFolder) && SavedProjects.Count > 0)
+        {
+            SelectedSavedProject = SavedProjects[0];
+            TargetFolder = SavedProjects[0].RootPath;
+        }
+    }
+
+    [RelayCommand]
+    public async Task BrowseFolderAsync()
+    {
+        var picked = await _folderPicker.PickFolderAsync(TargetFolder);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            TargetFolder = picked;
+            await AnalyzeAllAsync();
+        }
+    }
+
+    [RelayCommand]
+    public async Task AnalyzeAllAsync()
+    {
+        if (string.IsNullOrWhiteSpace(TargetFolder) || !Directory.Exists(TargetFolder))
+        {
+            _notifications.Notify("Invalid folder", "Select an existing project directory to check.", StatusTone.Warning);
+            return;
+        }
+
+        IsAnalyzing = true;
+        try
+        {
+            var scan = await _scanner.ScanAllAsync(forceRefresh: false, offline: OfflineMode);
+            var analysis = await _analyzer.AnalyzeAsync(TargetFolder, scan.Tools);
+            AnalysisReport = analysis;
+
+            RequirementChecks.Clear();
+            foreach (var r in analysis.Checks) RequirementChecks.Add(r);
+
+            await _store.InsertScanHistoryAsync(new ScanHistoryEntry(
+                Id: $"chk-proj-{Guid.NewGuid():N}"[..18],
+                ScannedAt: analysis.AnalyzedAt,
+                Kind: "project-check",
+                ProjectPath: analysis.ProjectPath,
+                ProjectName: analysis.ProjectName,
+                Ready: analysis.Ready,
+                Summary: $"{analysis.Checks.Count(c => c.Status == RequirementStatus.Satisfied)}/{analysis.Checks.Count} requirements satisfied",
+                PayloadJson: JsonSerializer.Serialize(analysis),
+                ProjectId: SelectedSavedProject?.Id));
+
+            var depReport = await _depAnalyzer.AnalyzeAsync(TargetFolder, OfflineMode);
+            DependencyReport = depReport;
+
+            OutdatedDependencies.Clear();
+            foreach (var d in depReport.Dependencies.Where(d => d.Status is DependencyStatus.Outdated or DependencyStatus.Deprecated))
+            {
+                OutdatedDependencies.Add(d);
+            }
+
+            Vulnerabilities.Clear();
+            foreach (var v in depReport.Vulnerabilities) Vulnerabilities.Add(v);
+
+            ApplyDependencyFilter();
+
+            ExecutionPlan = _depExecution.BuildPlan(depReport);
+            ExecutionActions.Clear();
+            foreach (var act in ExecutionPlan.Actions) ExecutionActions.Add(act);
+
+            StatusHeadline = analysis.Ready
+                ? $"Project '{analysis.ProjectName}' meets all workstation runtime requirements."
+                : $"Project '{analysis.ProjectName}' has {analysis.Checks.Count(c => c.Status != RequirementStatus.Satisfied)} unmet requirement(s).";
+            HeadlineTone = analysis.Ready
+                ? (depReport.Summary.CriticalOrHighVulnerabilities > 0 ? StatusTone.Warning : StatusTone.Success)
+                : StatusTone.Danger;
+
+            OnPropertyChanged(nameof(HasAnalysis));
+            OnPropertyChanged(nameof(HasDependencies));
+            OnPropertyChanged(nameof(CanFixMismatches));
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("Project check failed", ex.Message, StatusTone.Danger);
+        }
+        finally
+        {
+            IsAnalyzing = false;
+        }
+    }
+
+    [RelayCommand]
+    public void FixRequirementInSetupAssistant(RequirementCheckRow? row)
+    {
+        if (row is not null)
+        {
+            _session.SetupTargetToolId = row.Requirement.ToolId;
+        }
+        _session.DoctorTargetProjectPath = TargetFolder;
+        _navigation.Navigate(NavigationPageKey.SetupAssistant);
+    }
+
+    [RelayCommand]
+    public async Task ExecuteDependencyActionAsync(DependencyExecutionAction? action)
+    {
+        if (action is null) return;
+        if (!action.CanAutoExecute)
+        {
+            _notifications.Notify("Manual step required", action.ReasonUnavailable ?? "Review command manually.", StatusTone.Warning);
+            return;
+        }
+
+        var approved = await _dialogService.RequestApprovalAsync(
+            $"Update Package: {action.PackageName}",
+            $"Approve running {action.PackageManager} update for '{action.PackageName}' in '{action.WorkingDirectory}'.",
+            action.DisplayCommand,
+            action.WorkingDirectory,
+            action.BreakingChangeWarning,
+            "Approve & Execute");
+
+        if (!approved) return;
+
+        var result = await _depExecution.ExecuteActionAsync(action, approved: true);
+        _notifications.Notify(
+            result.Status == "succeeded" ? "Package updated" : "Package update failed",
+            result.Logs.LastOrDefault() ?? result.Status,
+            result.Status == "succeeded" ? StatusTone.Success : StatusTone.Danger);
+
+        if (result.Status == "succeeded")
+        {
+            await AnalyzeAllAsync();
+        }
+    }
+
+    private void ApplyDependencyFilter()
+    {
+        FilteredDependencies.Clear();
+        if (DependencyReport is null) return;
+
+        IEnumerable<NormalizedDependency> items = DependencyReport.Dependencies;
+        if (!string.IsNullOrWhiteSpace(DependencySearchQuery))
+        {
+            var q = DependencySearchQuery.Trim();
+            items = items.Where(d =>
+                d.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                d.SourceManifest.Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+
+        foreach (var d in items) FilteredDependencies.Add(d);
+    }
+}

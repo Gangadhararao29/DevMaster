@@ -22,10 +22,3 @@ public sealed partial class OverviewViewModel : ObservableObject
     [RelayCommand]
     private void OpenSetupAssistant() => _navigation.Navigate(NavigationPageKey.SetupAssistant);
 }
-
-public sealed partial class SystemDoctorViewModel : ObservableObject;
-public sealed partial class ProjectDoctorViewModel : ObservableObject;
-public sealed partial class SetupAssistantViewModel : ObservableObject;
-public sealed partial class ProfilesViewModel : ObservableObject;
-public sealed partial class HistoryViewModel : ObservableObject;
-public sealed partial class ReportsViewModel : ObservableObject;

@@ -1,18 +1,29 @@
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
+using DevMaster.Application.Analysis;
 using DevMaster.Application.Discovery;
+using DevMaster.Application.Export;
+using DevMaster.Application.History;
+using DevMaster.Application.Planning;
+using DevMaster.Application.Profiles;
 using DevMaster.Application.Projects;
 using DevMaster.Application.Runs;
 using DevMaster.Core.Common;
 using DevMaster.Core.Enums;
 using DevMaster.Core.Interfaces;
+using DevMaster.Core.Validation;
 using DevMaster.Desktop.Services;
 using DevMaster.Desktop.ViewModels;
+using DevMaster.Infrastructure.Dependencies;
+using DevMaster.Infrastructure.Detection;
 using DevMaster.Infrastructure.Diagnostics;
+using DevMaster.Infrastructure.Feeds;
+using DevMaster.Infrastructure.Health;
 using DevMaster.Infrastructure.Launch;
 using DevMaster.Infrastructure.Logging;
 using DevMaster.Infrastructure.Persistence;
 using DevMaster.Infrastructure.Runs;
+using DevMaster.Infrastructure.WinGet;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Serilog;
@@ -60,6 +71,21 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IRunTracker>(sp => sp.GetRequiredService<RunManager>());
         services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
         services.AddSingleton<SystemTrayService>();
+
+        // Phase 5 Dev Doctor Services
+        services.AddSingleton<IToolCatalogue, ToolCatalogue>();
+        services.AddSingleton<IVersionFeedService, VersionFeedService>();
+        services.AddSingleton<IEnvironmentHealthService, EnvironmentHealthService>();
+        services.AddSingleton<IToolScanner, ToolScanner>();
+        services.AddSingleton<IProjectAnalyzer, ProjectAnalyzer>();
+        services.AddSingleton<IPackageMetadataService, PackageMetadataService>();
+        services.AddSingleton<IProjectDependencyAnalyzer, ProjectDependencyAnalyzer>();
+        services.AddSingleton<IDependencyExecutionService, DependencyExecutionService>();
+        services.AddSingleton<IPlanGenerator, PlanGenerator>();
+        services.AddSingleton<IWinGetActionExecutor, WinGetActionExecutor>();
+        services.AddSingleton<IDevelopmentProfileService, DevelopmentProfileService>();
+        services.AddSingleton<IManifestExporter, ManifestExporter>();
+        services.AddSingleton<IScanComparisonService, ScanComparisonService>();
 
         services.AddSingleton<IThemeService, ThemeService>();
         services.AddSingleton<INavigationService, NavigationService>();

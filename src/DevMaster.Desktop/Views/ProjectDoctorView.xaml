@@ -2,13 +2,216 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:DevMaster.Desktop.Controls">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="{StaticResource PagePadding}">
-            <controls:PageHeader Title="Project Doctor"
-                                 Description="Read-only runtime, manifest, lockfile, compatibility, and security advisory analysis." />
-            <controls:EmptyState IconSymbol="DocumentSearch24"
-                                 Title="Project Doctor Analyzer Pending"
-                                 Description="Phase 5 will wire .NET, JS/TS, Python, Docker, Kubernetes, and Java manifest + dependency intelligence here." />
-        </StackPanel>
-    </ScrollViewer>
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <controls:PageHeader Grid.Row="0"
+                             Title="Project Doctor"
+                             Description="Analyze project runtime requirements, lockfiles, outdated packages, security advisories, and compatibility.">
+            <controls:PageHeader.ActionsContent>
+                <StackPanel Orientation="Horizontal">
+                    <CheckBox Content="Offline" IsChecked="{Binding OfflineMode}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <Button Content="Analyze Project" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding AnalyzeAllCommand}" />
+                </StackPanel>
+            </controls:PageHeader.ActionsContent>
+        </controls:PageHeader>
+
+        <!-- Target Selection -->
+        <Border Grid.Row="1" Style="{StaticResource CompactCardStyle}" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="230" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox Grid.Column="0"
+                          ItemsSource="{Binding SavedProjects}"
+                          SelectedItem="{Binding SelectedSavedProject, Mode=TwoWay}"
+                          DisplayMemberPath="Name" />
+                <TextBox Grid.Column="2" Text="{Binding TargetFolder, UpdateSourceTrigger=PropertyChanged}" />
+                <Button Grid.Column="4" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding BrowseFolderCommand}" />
+            </Grid>
+        </Border>
+
+        <!-- Status Banner -->
+        <Border Grid.Row="2" Style="{StaticResource CompactCardStyle}" Margin="0,0,0,10">
+            <DockPanel>
+                <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding AnalysisReport.ProjectName, FallbackValue='Idle'}" Tone="{Binding HeadlineTone}" />
+                <TextBlock Text="{Binding StatusHeadline}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <!-- 6 Analysis Tabs -->
+        <TabControl Grid.Row="3">
+            <!-- 1. Requirements -->
+            <TabItem Header="Requirements">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+                    <ItemsControl ItemsSource="{Binding RequirementChecks}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,8">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <controls:StatusBadge Text="{Binding Status}" Tone="Info" Margin="0,0,8,0" />
+                                            <Button Content="Setup Fix"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    MinHeight="24"
+                                                    Padding="8,2"
+                                                    Command="{Binding DataContext.FixRequirementInSetupAssistantCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold">
+                                                <Run Text="{Binding Requirement.DisplayName, Mode=OneWay}" />
+                                                <Run Text="  •  " />
+                                                <Run Text="{Binding Requirement.RequiredExpression, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Summary}" Style="{StaticResource MetadataTextStyle}" />
+                                            <TextBlock Text="{Binding Requirement.SourceFile}" Style="{StaticResource MonospaceTextStyle}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- 2. Overview -->
+            <TabItem Header="Overview &amp; Manifests">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+                    <StackPanel Visibility="{Binding HasDependencies, Converter={StaticResource BoolVisibilityConverter}}">
+                        <UniformGrid Columns="4" Margin="0,0,0,12">
+                            <controls:MetricCard Label="Total Dependencies" Value="{Binding DependencyReport.Summary.Total}" Detail="Direct + Transitive" Tone="Info" Margin="0,0,8,0" />
+                            <controls:MetricCard Label="Outdated" Value="{Binding DependencyReport.Summary.Outdated}" Detail="Patch/Minor/Major" Tone="Warning" Margin="0,0,8,0" />
+                            <controls:MetricCard Label="Vulnerabilities" Value="{Binding DependencyReport.Summary.VulnerabilitiesTotal}" Detail="{Binding DependencyReport.AuditStatus}" Tone="Danger" Margin="0,0,8,0" />
+                            <controls:MetricCard Label="Compatible Updates" Value="{Binding DependencyReport.Summary.CompatibleUpdates}" Detail="Within declared range/TFM" Tone="Success" />
+                        </UniformGrid>
+
+                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="Detected Manifests" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,6" />
+                                <ItemsControl ItemsSource="{Binding DependencyReport.DetectedManifests}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CompactCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Detected Lockfiles" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,6" />
+                                <ItemsControl ItemsSource="{Binding DependencyReport.DetectedLockfiles}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- 3. Dependencies -->
+            <TabItem Header="Dependencies">
+                <DockPanel Margin="8">
+                    <controls:SearchBox DockPanel.Dock="Top"
+                                        Text="{Binding DependencySearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        Placeholder="Search packages by name or manifest..."
+                                        Margin="0,0,0,8" />
+                    <DataGrid ItemsSource="{Binding FilteredDependencies}"
+                              AutoGenerateColumns="False"
+                              IsReadOnly="True"
+                              CanUserAddRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="200" />
+                            <DataGridTextColumn Header="Ecosystem" Binding="{Binding Ecosystem}" Width="85" />
+                            <DataGridTextColumn Header="Scope" Binding="{Binding Classification}" Width="90" />
+                            <DataGridTextColumn Header="Resolved" Binding="{Binding ResolvedVersion}" Width="105" />
+                            <DataGridTextColumn Header="Latest" Binding="{Binding LatestStableVersion}" Width="105" />
+                            <DataGridTextColumn Header="Update" Binding="{Binding UpdateKind}" Width="85" />
+                            <DataGridTextColumn Header="Compatibility" Binding="{Binding Compatibility}" Width="105" />
+                            <DataGridTextColumn Header="Manifest" Binding="{Binding SourceManifest}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- 4. Outdated -->
+            <TabItem Header="Outdated">
+                <DataGrid Margin="8"
+                          ItemsSource="{Binding OutdatedDependencies}"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          CanUserAddRows="False">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="200" />
+                        <DataGridTextColumn Header="Current" Binding="{Binding ResolvedVersion}" Width="100" />
+                        <DataGridTextColumn Header="Latest" Binding="{Binding LatestStableVersion}" Width="100" />
+                        <DataGridTextColumn Header="Safe Target" Binding="{Binding LatestCompatibleVersion}" Width="110" />
+                        <DataGridTextColumn Header="Reason" Binding="{Binding CompatibilityReason}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+
+            <!-- 5. Security -->
+            <TabItem Header="Security Advisories">
+                <DockPanel Margin="8">
+                    <Border DockPanel.Dock="Top" Style="{StaticResource CompactCardStyle}" Margin="0,0,0,8">
+                        <DockPanel>
+                            <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding DependencyReport.AuditStatus, FallbackValue='None'}" Tone="Warning" />
+                            <TextBlock Text="{Binding DependencyReport.AuditSummary, FallbackValue='Run analysis to inspect vulnerability advisories.'}" Style="{StaticResource BodyTextStyle}" />
+                        </DockPanel>
+                    </Border>
+                    <DataGrid ItemsSource="{Binding Vulnerabilities}"
+                              AutoGenerateColumns="False"
+                              IsReadOnly="True"
+                              CanUserAddRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="90" />
+                            <DataGridTextColumn Header="Package" Binding="{Binding PackageName}" Width="180" />
+                            <DataGridTextColumn Header="Version" Binding="{Binding AffectedVersion}" Width="100" />
+                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" />
+                            <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="160" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- 6. Recommendations & Execution -->
+            <TabItem Header="Recommendations &amp; Fix">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+                    <ItemsControl ItemsSource="{Binding ExecutionActions}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,8">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <controls:StatusBadge Text="{Binding Status}" Tone="Info" Margin="0,0,8,0" />
+                                            <Button Content="Approve &amp; Execute"
+                                                    Style="{StaticResource PrimaryButtonStyle}"
+                                                    MinHeight="26"
+                                                    Command="{Binding DataContext.ExecuteDependencyActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold">
+                                                <Run Text="{Binding PackageName, Mode=OneWay}" />
+                                                <Run Text="  (" />
+                                                <Run Text="{Binding CurrentVersion, Mode=OneWay}" />
+                                                <Run Text=" -> " />
+                                                <Run Text="{Binding TargetVersion, Mode=OneWay}" />
+                                                <Run Text=")" />
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding DisplayCommand}" Style="{StaticResource MonospaceTextStyle}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </Grid>
 </UserControl>

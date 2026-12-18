@@ -2,13 +2,50 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:DevMaster.Desktop.Controls">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="{StaticResource PagePadding}">
-            <controls:PageHeader Title="Reports"
-                                 Description="Export local diagnostic reports in JSON, Markdown, WinGet DSC YAML, and team manifest formats." />
-            <controls:EmptyState IconSymbol="DocumentText24"
-                                 Title="Report Exporter Ready"
-                                 Description="Local atomic report exports (without secrets or credentials) will be wired in Phase 5." />
-        </StackPanel>
-    </ScrollViewer>
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <controls:PageHeader Grid.Row="0"
+                             Title="Reports &amp; Exports"
+                             Description="Generate diagnostic snapshots, WinGet DSC YAML configurations, and shareable team manifests.">
+            <controls:PageHeader.ActionsContent>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Copy Preview" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding CopyPreviewCommand}" Margin="0,0,8,0" />
+                    <Button Content="Generate Preview" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding GeneratePreviewCommand}" Margin="0,0,8,0" />
+                    <Button Content="Save Report..." Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveReportCommand}" />
+                </StackPanel>
+            </controls:PageHeader.ActionsContent>
+        </controls:PageHeader>
+
+        <Border Grid.Row="1" Style="{StaticResource CompactCardStyle}" Margin="0,0,0,12">
+            <WrapPanel VerticalAlignment="Center">
+                <TextBlock Text="Format:" Style="{StaticResource MetadataTextStyle}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ComboBox Width="180" ItemsSource="{Binding FormatOptions}" SelectedItem="{Binding SelectedFormat, Mode=TwoWay}" Margin="0,0,16,0" />
+
+                <CheckBox Content="Include Project" IsChecked="{Binding IncludeProject}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox Width="170" ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject, Mode=TwoWay}" DisplayMemberPath="Name" Margin="0,0,12,0" />
+
+                <CheckBox Content="Include Dependencies" IsChecked="{Binding IncludeDependencies}" VerticalAlignment="Center" Margin="0,0,16,0" />
+
+                <CheckBox Content="Include Profile" IsChecked="{Binding IncludeProfile}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox Width="160" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=TwoWay}" DisplayMemberPath="Name" />
+            </WrapPanel>
+        </Border>
+
+        <Border Grid.Row="2" Style="{StaticResource SurfaceCardStyle}" Padding="0">
+            <TextBox Text="{Binding PreviewContent, Mode=OneWay}"
+                     IsReadOnly="True"
+                     AcceptsReturn="True"
+                     FontFamily="{StaticResource MonoFontFamily}"
+                     FontSize="12"
+                     BorderThickness="0"
+                     Padding="14"
+                     VerticalScrollBarVisibility="Auto"
+                     HorizontalScrollBarVisibility="Auto" />
+        </Border>
+    </Grid>
 </UserControl>
