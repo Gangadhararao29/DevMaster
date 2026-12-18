@@ -5,94 +5,176 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:PageHeader Title="Overview"
-                                 Description="Workstation health, developer projects, active processes, and quick actions.">
+                                 Description="Unified developer command center: workstation health, managed projects, active runs, and recent activity.">
                 <controls:PageHeader.ActionsContent>
                     <StackPanel Orientation="Horizontal">
-                        <Button Content="Add Project"
+                        <Button Content="+ New Project Wizard"
                                 Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding OpenWorkspacesCommand}"
+                                Command="{Binding CreateProjectWizardCommand}"
                                 Margin="0,0,8,0" />
                         <Button Content="Scan Workstation"
                                 Style="{StaticResource PrimaryButtonStyle}"
-                                Command="{Binding OpenSystemDoctorCommand}" />
+                                Command="{Binding QuickScanWorkstationCommand}" />
                     </StackPanel>
                 </controls:PageHeader.ActionsContent>
             </controls:PageHeader>
 
             <UniformGrid Columns="3" Margin="0,0,0,14">
                 <controls:MetricCard Label="Workstation Health"
-                                     Value="Ready"
-                                     Detail="Run System Doctor to inspect installed tools"
-                                     Tone="Info"
+                                     Value="{Binding WorkstationHealthValue}"
+                                     Detail="{Binding WorkstationHealthDetail}"
+                                     Tone="{Binding WorkstationHealthTone}"
                                      IconSymbol="HeartPulse20"
                                      Margin="0,0,10,10" />
                 <controls:MetricCard Label="Installed Tools"
-                                     Value="0"
+                                     Value="{Binding InstalledToolsValue}"
                                      Detail="Tracked SDKs and developer utilities"
-                                     Tone="Neutral"
+                                     Tone="Success"
                                      IconSymbol="Wrench20"
                                      Margin="0,0,10,10" />
                 <controls:MetricCard Label="Missing Tools"
-                                     Value="0"
-                                     Detail="No scan executed yet"
+                                     Value="{Binding MissingToolsValue}"
+                                     Detail="Available via Setup Assistant"
                                      Tone="Neutral"
                                      IconSymbol="Warning20"
                                      Margin="0,0,0,10" />
                 <controls:MetricCard Label="Attention Required"
-                                     Value="0"
+                                     Value="{Binding AttentionRequiredValue}"
                                      Detail="PATH conflicts and health warnings"
-                                     Tone="Neutral"
+                                     Tone="Warning"
                                      IconSymbol="ShieldError20"
                                      Margin="0,0,10,0" />
                 <controls:MetricCard Label="Active Projects"
-                                     Value="0"
+                                     Value="{Binding ActiveProjectsValue}"
                                      Detail="Managed DevMaster workspaces"
                                      Tone="Accent"
                                      IconSymbol="Folder20"
                                      Margin="0,0,10,0" />
                 <controls:MetricCard Label="Running Processes"
-                                     Value="0"
+                                     Value="{Binding RunningProcessesValue}"
                                      Detail="Managed by Windows Job Objects"
-                                     Tone="Neutral"
+                                     Tone="Info"
                                      IconSymbol="Play20" />
             </UniformGrid>
 
-            <Grid>
+            <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="12" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <controls:SectionCard Grid.Column="0"
-                                      Header="Quick Actions"
-                                      Subtitle="Jump directly into core DevMaster workflows">
-                    <WrapPanel Orientation="Horizontal">
-                        <Button Content="Open Workspaces"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding OpenWorkspacesCommand}"
-                                Margin="0,0,8,8" />
-                        <Button Content="Scan Workstation"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding OpenSystemDoctorCommand}"
-                                Margin="0,0,8,8" />
-                        <Button Content="Analyze Project"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding OpenProjectDoctorCommand}"
-                                Margin="0,0,8,8" />
-                        <Button Content="Open Setup Assistant"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding OpenSetupAssistantCommand}"
-                                Margin="0,0,8,8" />
-                    </WrapPanel>
-                </controls:SectionCard>
+                <!-- Quick Actions & Running Processes -->
+                <StackPanel Grid.Column="0">
+                    <controls:SectionCard Header="Quick Actions"
+                                          Subtitle="Jump directly into core DevMaster workflows"
+                                          Margin="0,0,0,12">
+                        <WrapPanel Orientation="Horizontal">
+                            <Button Content="Open Workspaces" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenWorkspacesCommand}" Margin="0,0,8,8" />
+                            <Button Content="Load Sample Project" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding LoadSampleProjectCommand}" Margin="0,0,8,8" />
+                            <Button Content="System Doctor" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenSystemDoctorCommand}" Margin="0,0,8,8" />
+                            <Button Content="Project Doctor" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenProjectDoctorCommand}" Margin="0,0,8,8" />
+                            <Button Content="Setup Assistant" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenSetupAssistantCommand}" Margin="0,0,8,8" />
+                            <Button Content="Profiles" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenProfilesCommand}" Margin="0,0,8,8" />
+                            <Button Content="Export Report" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenReportsCommand}" Margin="0,0,8,8" />
+                        </WrapPanel>
+                    </controls:SectionCard>
 
-                <controls:SectionCard Grid.Column="2"
-                                      Header="Recent Activity"
-                                      Subtitle="Latest scans, checks, installations, and configuration changes">
-                    <TextBlock Text="No recent workstation or project activity recorded yet."
-                               Style="{StaticResource PageDescriptionTextStyle}" />
-                </controls:SectionCard>
+                    <controls:SectionCard Header="Running Processes"
+                                          Subtitle="Live child process trees tracked by DevMaster">
+                        <StackPanel>
+                            <TextBlock Text="No active processes currently running."
+                                       Style="{StaticResource PageDescriptionTextStyle}"
+                                       Visibility="{Binding HasActiveRuns, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}" />
+                            <ItemsControl ItemsSource="{Binding ActiveRuns}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right"
+                                                        Content="Stop"
+                                                        Style="{StaticResource DestructiveButtonStyle}"
+                                                        MinHeight="24"
+                                                        Padding="8,2"
+                                                        Command="{Binding DataContext.StopRunCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Label}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding DisplayCommand}" Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </controls:SectionCard>
+                </StackPanel>
+
+                <!-- Recent Projects & Recent Activity -->
+                <StackPanel Grid.Column="2">
+                    <controls:SectionCard Header="Recent Projects"
+                                          Subtitle="Launch workspace or analyze project requirements"
+                                          Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="No projects configured yet. Open Workspaces or click + New Project Wizard."
+                                       Style="{StaticResource PageDescriptionTextStyle}"
+                                       Visibility="{Binding HasRecentProjects, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}" />
+                            <ItemsControl ItemsSource="{Binding RecentProjects}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                    <Button Content="Open"
+                                                            Style="{StaticResource PrimaryButtonStyle}"
+                                                            MinHeight="24"
+                                                            Padding="8,2"
+                                                            Command="{Binding DataContext.OpenProjectWorkspaceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Margin="0,0,6,0" />
+                                                    <Button Content="Doctor"
+                                                            Style="{StaticResource SecondaryButtonStyle}"
+                                                            MinHeight="24"
+                                                            Padding="8,2"
+                                                            Command="{Binding DataContext.AnalyzeProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                </StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Name}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding RootPath}" Style="{StaticResource MetadataTextStyle}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </controls:SectionCard>
+
+                    <controls:SectionCard Header="Recent Activity"
+                                          Subtitle="Latest workstation scans, checks, and dependency audits">
+                        <StackPanel>
+                            <TextBlock Text="No recent workstation or project activity recorded yet."
+                                       Style="{StaticResource PageDescriptionTextStyle}"
+                                       Visibility="{Binding HasRecentActivity, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}" />
+                            <ItemsControl ItemsSource="{Binding RecentActivity}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,2,0,4">
+                                            <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding Kind}" Tone="Info" />
+                                            <TextBlock Style="{StaticResource MetadataTextStyle}" TextTrimming="CharacterEllipsis">
+                                                <Run Text="{Binding ProjectName, Mode=OneWay}" FontWeight="SemiBold" />
+                                                <Run Text=" — " />
+                                                <Run Text="{Binding Summary, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </controls:SectionCard>
+                </StackPanel>
             </Grid>
         </StackPanel>
     </ScrollViewer>

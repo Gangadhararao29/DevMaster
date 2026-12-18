@@ -14,6 +14,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private readonly INotificationService _notificationService;
     private readonly IDesktopSettingsService _settingsService;
     private readonly IRunTracker _runTracker;
+    private readonly IDevMasterStore _store;
+    private readonly WorkspaceSessionState _session;
+    private readonly UnifiedPaletteProvider _paletteProvider;
     private readonly Func<NavigationPageKey, ObservableObject> _viewModelFactory;
 
     private DesktopSettings _settings = new();
@@ -75,6 +78,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         INotificationService notificationService,
         IDesktopSettingsService settingsService,
         IRunTracker runTracker,
+        IDevMasterStore store,
+        WorkspaceSessionState session,
+        UnifiedPaletteProvider paletteProvider,
         Func<NavigationPageKey, ObservableObject> viewModelFactory)
     {
         _navigationService = navigationService;
@@ -82,12 +88,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _notificationService = notificationService;
         _settingsService = settingsService;
         _runTracker = runTracker;
+        _store = store;
+        _session = session;
+        _paletteProvider = paletteProvider;
         _viewModelFactory = viewModelFactory;
 
         _navigationService.Navigated += OnNavigated;
         _themeService.ThemeChanged += (_, dark) => IsDarkTheme = dark;
         _notificationService.BannerChanged += (_, _) => SyncNotificationBanner();
         _runTracker.ActiveRunsChanged += (_, _) => ActiveProcessCount = _runTracker.ActiveRunCount;
+        _session.PropertyChanged += async (_, e) =>
+        {
+            if (e.PropertyName == nameof(WorkspaceSessionState.SelectedProjectId))
+            {
+                await RefreshCurrentProjectLabelAsync();
+            }
+        };
     }
 
     public async Task InitializeAsync(DesktopSettings settings)
@@ -97,6 +113,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _themeService.ApplyTheme(settings.Theme);
         IsDarkTheme = _themeService.IsDarkTheme;
         ActiveProcessCount = _runTracker.ActiveRunCount;
+
+        if (!string.IsNullOrWhiteSpace(settings.LastSelectedProjectId))
+        {
+            _session.SelectedProjectId = settings.LastSelectedProjectId;
+        }
+        await _paletteProvider.RefreshProjectsCacheAsync();
+        await RefreshCurrentProjectLabelAsync();
 
         if (string.Equals(settings.StartupPageBehavior, "RestoreLast", StringComparison.OrdinalIgnoreCase) &&
             _navigationService.TryNavigateByName(settings.LastSelectedPage))
@@ -112,6 +135,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         _settings.Theme = _themeService.CurrentThemeName;
         _settings.LastSelectedPage = CurrentPageKey.ToString();
+        _settings.LastSelectedProjectId = _session.SelectedProjectId;
         _settings.IsNavigationCollapsed = IsNavigationCollapsed;
         _settings.IsMaximized = isMaximized;
         if (!isMaximized && width >= 900 && height >= 600)
@@ -175,5 +199,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
         NotificationText = active?.Message ?? string.Empty;
         NotificationTone = active?.Tone ?? StatusTone.Info;
         NotificationCount = _notificationService.History.Count;
+    }
+
+    private async Task RefreshCurrentProjectLabelAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_session.SelectedProjectId))
+        {
+            CurrentProjectLabel = "No project selected";
+            return;
+        }
+
+        try
+        {
+            var proj = await _store.GetProjectAsync(_session.SelectedProjectId);
+            CurrentProjectLabel = proj?.Name ?? "No project selected";
+        }
+        catch
+        {
+            CurrentProjectLabel = "No project selected";
+        }
     }
 }

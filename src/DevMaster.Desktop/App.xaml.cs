@@ -97,6 +97,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IClipboardService, WpfClipboardService>();
         services.AddSingleton<IDialogService, WpfDialogService>();
         services.AddSingleton<WorkspaceSessionState>();
+        services.AddSingleton<UnifiedPaletteProvider>();
 
         services.AddSingleton<OverviewViewModel>();
         services.AddSingleton<WorkspacesViewModel>();
