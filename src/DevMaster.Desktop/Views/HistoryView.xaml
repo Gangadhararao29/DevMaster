@@ -1,0 +1,14 @@
+<UserControl x:Class="DevMaster.Desktop.Views.HistoryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:DevMaster.Desktop.Controls">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <controls:PageHeader Title="History"
+                                 Description="Inspect past workstation scans, project checks, profile validations, installation actions, and scan diffs." />
+            <controls:EmptyState IconSymbol="History24"
+                                 Title="Diagnostic History Empty"
+                                 Description="SQLite scan history, installation outcomes, and scan comparison will appear here in Phase 5." />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

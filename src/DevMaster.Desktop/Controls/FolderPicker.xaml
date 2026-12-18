@@ -1,0 +1,21 @@
+<UserControl x:Class="DevMaster.Desktop.Controls.FolderPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Root">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <TextBox Grid.Column="0"
+                 Text="{Binding SelectedPath, ElementName=Root, UpdateSourceTrigger=PropertyChanged}"
+                 Style="{StaticResource CompactTextBoxStyle}" />
+
+        <Button Grid.Column="1"
+                Content="Browse..."
+                Style="{StaticResource SecondaryButtonStyle}"
+                Click="OnBrowseClick"
+                Margin="6,0,0,0" />
+    </Grid>
+</UserControl>

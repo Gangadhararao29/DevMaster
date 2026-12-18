@@ -1,0 +1,62 @@
+<ui:FluentWindow x:Class="DevMaster.Desktop.Controls.ApprovalDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:DevMaster.Desktop.Controls"
+                 Title="Approve Command Execution"
+                 Width="580"
+                 SizeToContent="Height"
+                 ResizeMode="NoResize"
+                 WindowStartupLocation="CenterOwner"
+                 Background="{DynamicResource SurfaceBrush}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
+            <ui:SymbolIcon Symbol="ShieldCheckmark24"
+                           FontSize="20"
+                           Foreground="{DynamicResource AccentBrush}"
+                           Margin="0,0,10,0" />
+            <TextBlock x:Name="TitleText"
+                       Text="Command Approval Required"
+                       Style="{StaticResource SectionHeadingTextStyle}"
+                       VerticalAlignment="Center" />
+        </StackPanel>
+
+        <TextBlock x:Name="DescriptionText"
+                   Grid.Row="1"
+                   Style="{StaticResource BodyTextStyle}"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,12" />
+
+        <controls:CommandPreview x:Name="PreviewControl"
+                                 Grid.Row="2"
+                                 Margin="0,0,0,12" />
+
+        <TextBlock x:Name="WarningText"
+                   Grid.Row="3"
+                   Foreground="{DynamicResource WarningBrush}"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,14" />
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Cancel"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    IsCancel="True"
+                    Click="OnCancelClick"
+                    Margin="0,0,8,0" />
+            <Button x:Name="ApproveBtn"
+                    Content="Approve &amp; Run"
+                    Style="{StaticResource PrimaryButtonStyle}"
+                    IsDefault="True"
+                    Click="OnApproveClick" />
+        </StackPanel>
+    </Grid>
+</ui:FluentWindow>

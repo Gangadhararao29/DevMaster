@@ -1,0 +1,25 @@
+<UserControl x:Class="DevMaster.Desktop.Controls.LoadingIndicator"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             x:Name="Root"
+             Visibility="{Binding IsLoading, ElementName=Root, Converter={StaticResource BoolVisibilityConverter}}">
+    <Border Style="{StaticResource CompactCardStyle}">
+        <DockPanel LastChildFill="False">
+            <ui:ProgressRing DockPanel.Dock="Left"
+                             IsIndeterminate="True"
+                             Width="18"
+                             Height="18"
+                             Margin="0,0,10,0" />
+            <TextBlock DockPanel.Dock="Left"
+                       Text="{Binding Message, ElementName=Root}"
+                       Style="{StaticResource BodyTextStyle}"
+                       VerticalAlignment="Center" />
+            <Button DockPanel.Dock="Right"
+                    Content="Cancel"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding CancelCommand, ElementName=Root}"
+                    Visibility="{Binding CanCancel, ElementName=Root, Converter={StaticResource BoolVisibilityConverter}}" />
+        </DockPanel>
+    </Border>
+</UserControl>

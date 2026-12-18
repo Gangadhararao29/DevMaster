@@ -1,0 +1,24 @@
+<UserControl x:Class="DevMaster.Desktop.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:DevMaster.Desktop.Controls">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <controls:PageHeader Title="Settings"
+                                 Description="Configure appearance, developer tool overrides, storage locations, imports/exports, and diagnostics." />
+
+            <controls:SectionCard Header="General &amp; Appearance"
+                                  Subtitle="Theme and desktop shell preferences">
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Light Theme"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding SetLightThemeCommand}"
+                            Margin="0,0,8,0" />
+                    <Button Content="Dark Theme"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Command="{Binding SetDarkThemeCommand}" />
+                </StackPanel>
+            </controls:SectionCard>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

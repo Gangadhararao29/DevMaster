@@ -26,6 +26,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="DevMaster.Desktop.Tests" />
   </ItemGroup>
 

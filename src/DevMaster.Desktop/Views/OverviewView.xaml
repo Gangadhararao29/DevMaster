@@ -1,0 +1,99 @@
+<UserControl x:Class="DevMaster.Desktop.Views.OverviewView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:DevMaster.Desktop.Controls">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <controls:PageHeader Title="Overview"
+                                 Description="Workstation health, developer projects, active processes, and quick actions.">
+                <controls:PageHeader.ActionsContent>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Add Project"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding OpenWorkspacesCommand}"
+                                Margin="0,0,8,0" />
+                        <Button Content="Scan Workstation"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding OpenSystemDoctorCommand}" />
+                    </StackPanel>
+                </controls:PageHeader.ActionsContent>
+            </controls:PageHeader>
+
+            <UniformGrid Columns="3" Margin="0,0,0,14">
+                <controls:MetricCard Label="Workstation Health"
+                                     Value="Ready"
+                                     Detail="Run System Doctor to inspect installed tools"
+                                     Tone="Info"
+                                     IconSymbol="HeartPulse20"
+                                     Margin="0,0,10,10" />
+                <controls:MetricCard Label="Installed Tools"
+                                     Value="0"
+                                     Detail="Tracked SDKs and developer utilities"
+                                     Tone="Neutral"
+                                     IconSymbol="Wrench20"
+                                     Margin="0,0,10,10" />
+                <controls:MetricCard Label="Missing Tools"
+                                     Value="0"
+                                     Detail="No scan executed yet"
+                                     Tone="Neutral"
+                                     IconSymbol="Warning20"
+                                     Margin="0,0,0,10" />
+                <controls:MetricCard Label="Attention Required"
+                                     Value="0"
+                                     Detail="PATH conflicts and health warnings"
+                                     Tone="Neutral"
+                                     IconSymbol="ShieldError20"
+                                     Margin="0,0,10,0" />
+                <controls:MetricCard Label="Active Projects"
+                                     Value="0"
+                                     Detail="Managed DevMaster workspaces"
+                                     Tone="Accent"
+                                     IconSymbol="Folder20"
+                                     Margin="0,0,10,0" />
+                <controls:MetricCard Label="Running Processes"
+                                     Value="0"
+                                     Detail="Managed by Windows Job Objects"
+                                     Tone="Neutral"
+                                     IconSymbol="Play20" />
+            </UniformGrid>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <controls:SectionCard Grid.Column="0"
+                                      Header="Quick Actions"
+                                      Subtitle="Jump directly into core DevMaster workflows">
+                    <WrapPanel Orientation="Horizontal">
+                        <Button Content="Open Workspaces"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding OpenWorkspacesCommand}"
+                                Margin="0,0,8,8" />
+                        <Button Content="Scan Workstation"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding OpenSystemDoctorCommand}"
+                                Margin="0,0,8,8" />
+                        <Button Content="Analyze Project"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding OpenProjectDoctorCommand}"
+                                Margin="0,0,8,8" />
+                        <Button Content="Open Setup Assistant"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding OpenSetupAssistantCommand}"
+                                Margin="0,0,8,8" />
+                    </WrapPanel>
+                </controls:SectionCard>
+
+                <controls:SectionCard Grid.Column="2"
+                                      Header="Recent Activity"
+                                      Subtitle="Latest scans, checks, installations, and configuration changes">
+                    <TextBlock Text="No recent workstation or project activity recorded yet."
+                               Style="{StaticResource PageDescriptionTextStyle}" />
+                </controls:SectionCard>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,0 +1,24 @@
+<UserControl x:Class="DevMaster.Desktop.Controls.VersionComparison"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:DevMaster.Desktop.Controls"
+             x:Name="Root">
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Text="{Binding CurrentVersion, ElementName=Root}"
+                   Style="{StaticResource MonospaceTextStyle}"
+                   VerticalAlignment="Center" />
+        <TextBlock Text=" → "
+                   Style="{StaticResource MetadataTextStyle}"
+                   VerticalAlignment="Center"
+                   Margin="4,0" />
+        <TextBlock Text="{Binding TargetVersion, ElementName=Root}"
+                   Style="{StaticResource MonospaceTextStyle}"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource TextPrimaryBrush}"
+                   VerticalAlignment="Center" />
+        <controls:StatusBadge Text="{Binding CompatibilityLabel, ElementName=Root}"
+                              Tone="{Binding CompatibilityTone, ElementName=Root}"
+                              Margin="8,0,0,0"
+                              Visibility="{Binding CompatibilityLabel, ElementName=Root, Converter={StaticResource StringVisibilityConverter}}" />
+    </StackPanel>
+</UserControl>

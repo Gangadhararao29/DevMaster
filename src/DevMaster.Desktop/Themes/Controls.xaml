@@ -1,0 +1,15 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/DevMaster;component/Themes/Colors.xaml" />
+        <ResourceDictionary Source="/DevMaster;component/Themes/Typography.xaml" />
+        <ResourceDictionary Source="/DevMaster;component/Themes/Spacing.xaml" />
+        <ResourceDictionary Source="/DevMaster;component/Themes/Buttons.xaml" />
+        <ResourceDictionary Source="/DevMaster;component/Themes/TextBoxes.xaml" />
+        <ResourceDictionary Source="/DevMaster;component/Themes/Cards.xaml" />
+        <ResourceDictionary Source="/DevMaster;component/Themes/DataGrids.xaml" />
+        <ResourceDictionary Source="/DevMaster;component/Themes/Dialogs.xaml" />
+        <ResourceDictionary Source="/DevMaster;component/Themes/Navigation.xaml" />
+        <ResourceDictionary Source="/DevMaster;component/Themes/Badges.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+</ResourceDictionary>
