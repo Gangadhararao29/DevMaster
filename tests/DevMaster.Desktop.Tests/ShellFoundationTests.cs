@@ -104,4 +104,36 @@ public sealed class ShellFoundationTests
         Assert.Null(notifications.ActiveBanner);
         Assert.Single(notifications.History);
     }
+
+    [Fact]
+    public async Task MainWindowViewModel_ToggleNotificationHistory_OpensWithoutCreatingNewToast()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"devmaster-notif-test-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new AppPaths(tempDir);
+            using var provider = App.BuildServiceProvider(paths);
+            var vm = provider.GetRequiredService<MainWindowViewModel>();
+            await vm.InitializeAsync(new DesktopSettings());
+
+            vm.Notifications.Notify("Build", "Succeeded", StatusTone.Success);
+            Assert.Equal(1, vm.NotificationCount);
+            Assert.False(vm.IsNotificationHistoryOpen);
+
+            vm.ToggleNotificationHistoryCommand.Execute(null);
+            Assert.True(vm.IsNotificationHistoryOpen);
+            Assert.Equal(1, vm.NotificationCount);
+
+            vm.ClearNotificationHistoryCommand.Execute(null);
+            Assert.Equal(0, vm.NotificationCount);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(tempDir))
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        }
+    }
 }

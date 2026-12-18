@@ -1,10 +1,10 @@
-using System.Diagnostics;
 using System.Text.Json;
 using DevMaster.Core.Interfaces;
 using DevMaster.Core.Models;
 using DevMaster.Core.Validation;
 using DevMaster.Infrastructure.Detection;
 using DevMaster.Infrastructure.Launch;
+using DevMaster.Infrastructure.Runs;
 
 namespace DevMaster.Infrastructure.WinGet;
 
@@ -203,23 +203,21 @@ public sealed class WinGetActionExecutor : IWinGetActionExecutor
     {
         try
         {
-            var psi = new ProcessStartInfo
+            var result = await ProcessRunner.RunAsync(
+                executable,
+                args,
+                timeout: TimeSpan.FromMinutes(10),
+                cancellationToken: ct).ConfigureAwait(false);
+
+            if (result.TimedOut)
             {
-                FileName = executable,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            foreach (var a in args) psi.ArgumentList.Add(a);
-
-            using var proc = Process.Start(psi);
-            if (proc is null) return (-1, string.Empty, "Process failed to launch.");
-
-            var outTask = proc.StandardOutput.ReadToEndAsync(ct);
-            var errTask = proc.StandardError.ReadToEndAsync(ct);
-            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
-            return (proc.ExitCode, await outTask.ConfigureAwait(false), await errTask.ConfigureAwait(false));
+                return (-1, result.Stdout, "Process timed out and was terminated.");
+            }
+            if (result.Cancelled)
+            {
+                return (-1, result.Stdout, "Process was cancelled and terminated.");
+            }
+            return (result.ExitCode, result.Stdout, result.Stderr);
         }
         catch (Exception ex)
         {

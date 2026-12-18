@@ -33,6 +33,8 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
     private readonly WorkspaceSessionState _session;
 
     private List<ToolCardItem> _allTools = [];
+    private CancellationTokenSource? _scanCts;
+    private int _scanVersion;
 
     [ObservableProperty] private bool _isScanning;
     [ObservableProperty] private bool _offlineMode;
@@ -87,12 +89,22 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
     [RelayCommand]
     public void OpenToolOverridesSettings() => _navigation.Navigate(NavigationPageKey.Settings);
 
+    [RelayCommand]
+    public void CancelScan() => _scanCts?.Cancel();
+
     private async Task RunScanInternalAsync(bool forceRefresh)
     {
+        _scanCts?.Cancel();
+        _scanCts?.Dispose();
+        _scanCts = new CancellationTokenSource();
+        var ct = _scanCts.Token;
+        var version = Interlocked.Increment(ref _scanVersion);
+
         IsScanning = true;
         try
         {
-            var bundle = await _scanner.ScanAllAsync(forceRefresh, OfflineMode);
+            var bundle = await _scanner.ScanAllAsync(forceRefresh, OfflineMode, ct);
+            if (version != _scanVersion) return;
             LastScannedText = bundle.FromCache
                 ? $"Cached ({DateTimeOffset.Parse(bundle.ScannedAt).LocalDateTime:HH:mm:ss})"
                 : $"Scanned ({DateTimeOffset.Parse(bundle.ScannedAt).LocalDateTime:HH:mm:ss})";
@@ -136,6 +148,10 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
                     Summary: bundle.Health.Summary,
                     PayloadJson: JsonSerializer.Serialize(bundle)));
             }
+        }
+        catch (OperationCanceledException)
+        {
+            LastScannedText = "Cancelled";
         }
         catch (Exception ex)
         {

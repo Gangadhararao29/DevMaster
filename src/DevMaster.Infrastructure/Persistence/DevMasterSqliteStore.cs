@@ -20,6 +20,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
     private readonly string _dbPath;
     private readonly string? _backupsDir;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly AsyncLocal<(SqliteConnection Conn, SqliteTransaction Tx)?> _ambientTx = new();
     private SqliteConnection? _sharedMemoryConnection;
 
     public DevMasterSqliteStore(AppPaths paths)
@@ -58,20 +59,20 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
 
     public async Task<IReadOnlyList<ProjectRecord>> ListProjectsAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection<IReadOnlyList<ProjectRecord>>(conn => ReadAllProjects(conn));
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task<ProjectRecord?> GetProjectAsync(string projectId, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
@@ -82,7 +83,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
@@ -95,7 +96,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
             throw new DomainValidationException(errors);
         }
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
@@ -106,15 +107,22 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
                 }
 
                 project.Revision = 1;
-                using var tx = conn.BeginTransaction();
-                InsertProjectCore(conn, tx, project);
-                tx.Commit();
-                return project;
+                var (tx, ownsTx) = BeginOrReuseTransaction(conn);
+                try
+                {
+                    InsertProjectCore(conn, tx, project);
+                    if (ownsTx) tx.Commit();
+                    return project;
+                }
+                finally
+                {
+                    if (ownsTx) tx.Dispose();
+                }
             });
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
@@ -124,7 +132,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(project);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
@@ -153,24 +161,30 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
 
                 project.Revision = existing.Revision + 1;
 
-                using var tx = conn.BeginTransaction();
-                DeleteProjectChildren(conn, tx, existing.Id);
-                UpdateProjectHeader(conn, tx, project);
-                InsertProjectChildren(conn, tx, project);
-                tx.Commit();
-
-                return project;
+                var (tx, ownsTx) = BeginOrReuseTransaction(conn);
+                try
+                {
+                    DeleteProjectChildren(conn, tx, existing.Id);
+                    UpdateProjectHeader(conn, tx, project);
+                    InsertProjectChildren(conn, tx, project);
+                    if (ownsTx) tx.Commit();
+                    return project;
+                }
+                finally
+                {
+                    if (ownsTx) tx.Dispose();
+                }
             });
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task DeleteProjectAsync(string projectId, int expectedRevision, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
@@ -184,40 +198,47 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
                         $"Project '{existing.Name}' was modified elsewhere (expected revision {expectedRevision}, current {existing.Revision}).");
                 }
 
-                using var tx = conn.BeginTransaction();
-                foreach (var repo in existing.Repositories)
+                var (tx, ownsTx) = BeginOrReuseTransaction(conn);
+                try
                 {
-                    using var delOverride = conn.CreateCommand();
-                    delOverride.Transaction = tx;
-                    delOverride.CommandText = "DELETE FROM repository_path_overrides WHERE repository_id = $repoId;";
-                    delOverride.Parameters.AddWithValue("$repoId", repo.Id);
-                    delOverride.ExecuteNonQuery();
+                    foreach (var repo in existing.Repositories)
+                    {
+                        using var delOverride = CreateCommand(conn);
+                        delOverride.Transaction = tx;
+                        delOverride.CommandText = "DELETE FROM repository_path_overrides WHERE repository_id = $repoId;";
+                        delOverride.Parameters.AddWithValue("$repoId", repo.Id);
+                        delOverride.ExecuteNonQuery();
+                    }
+
+                    using var delProj = CreateCommand(conn);
+                    delProj.Transaction = tx;
+                    delProj.CommandText = "DELETE FROM projects WHERE id = $id;";
+                    delProj.Parameters.AddWithValue("$id", existing.Id);
+                    delProj.ExecuteNonQuery();
+
+                    if (ownsTx) tx.Commit();
+                    return 0;
                 }
-
-                using var delProj = conn.CreateCommand();
-                delProj.Transaction = tx;
-                delProj.CommandText = "DELETE FROM projects WHERE id = $id;";
-                delProj.Parameters.AddWithValue("$id", existing.Id);
-                delProj.ExecuteNonQuery();
-
-                tx.Commit();
-                return 0;
+                finally
+                {
+                    if (ownsTx) tx.Dispose();
+                }
             });
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task SetProjectFavouriteAsync(string projectId, bool isFavourite, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "UPDATE projects SET is_favourite = $fav, updated_at = $now WHERE id = $id;";
                 cmd.Parameters.AddWithValue("$fav", isFavourite ? 1 : 0);
                 cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
@@ -228,18 +249,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task TouchProjectOpenedAsync(string projectId, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "UPDATE projects SET last_opened_at = $now WHERE id = $id;";
                 cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
                 cmd.Parameters.AddWithValue("$id", projectId);
@@ -249,19 +270,19 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task<IReadOnlyDictionary<string, string>> GetToolPathOverridesAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
             {
                 var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "SELECT tool_id, executable_path FROM tool_path_overrides;";
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
@@ -273,19 +294,19 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task SetToolPathOverrideAsync(string toolId, string? executablePath, CancellationToken cancellationToken = default)
     {
         var normalizedId = ProjectValidator.NormalizeToolId(toolId);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 if (string.IsNullOrWhiteSpace(executablePath))
                 {
                     cmd.CommandText = "DELETE FROM tool_path_overrides WHERE tool_id = $id;";
@@ -308,19 +329,19 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task<IReadOnlyDictionary<string, string>> GetRepositoryPathOverridesAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
             {
                 var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "SELECT repository_id, local_path FROM repository_path_overrides;";
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
@@ -332,13 +353,13 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task SetRepositoryPathOverrideAsync(string repositoryId, string? localPath, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
@@ -368,7 +389,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
                     }
                 }
 
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 if (string.IsNullOrWhiteSpace(trimmed))
                 {
                     cmd.CommandText = "DELETE FROM repository_path_overrides WHERE repository_id = $id;";
@@ -391,18 +412,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task<CommandApprovalRecord?> GetCommandApprovalAsync(string approvalKey, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = """
                     SELECT approval_key, fingerprint_sha256, executable, arguments_json, working_directory, approved_at
                     FROM command_approvals WHERE approval_key = $key;
@@ -422,18 +443,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task SaveCommandApprovalAsync(CommandApprovalRecord approval, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = """
                     INSERT INTO command_approvals (approval_key, fingerprint_sha256, executable, arguments_json, working_directory, approved_at)
                     VALUES ($key, $hash, $exe, $args, $wd, $at)
@@ -456,18 +477,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task ClearCommandApprovalsAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "DELETE FROM command_approvals;";
                 cmd.ExecuteNonQuery();
                 return 0;
@@ -475,19 +496,19 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task<IReadOnlyList<DevelopmentProfile>> ListCustomProfilesAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
             {
                 var list = new List<DevelopmentProfile>();
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "SELECT payload_json FROM development_profiles ORDER BY name ASC;";
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
@@ -507,23 +528,25 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task SaveCustomProfileAsync(DevelopmentProfile profile, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var tx = conn.BeginTransaction();
-                var payload = JsonSerializer.Serialize(profile, JsonOptions);
+                var (tx, ownsTx) = BeginOrReuseTransaction(conn);
+                try
+                {
+                    var payload = JsonSerializer.Serialize(profile, JsonOptions);
                 var now = DateTimeOffset.UtcNow.ToString("O");
 
-                using (var cmd = conn.CreateCommand())
+                using (var cmd = CreateCommand(conn))
                 {
                     cmd.Transaction = tx;
                     cmd.CommandText = """
@@ -544,7 +567,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
                     cmd.ExecuteNonQuery();
                 }
 
-                using (var delRules = conn.CreateCommand())
+                using (var delRules = CreateCommand(conn))
                 {
                     delRules.Transaction = tx;
                     delRules.CommandText = "DELETE FROM profile_rules WHERE profile_id = $pid;";
@@ -554,7 +577,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
 
                 foreach (var rule in profile.Rules)
                 {
-                    using var insRule = conn.CreateCommand();
+                    using var insRule = CreateCommand(conn);
                     insRule.Transaction = tx;
                     insRule.CommandText = """
                         INSERT INTO profile_rules (id, profile_id, tool_id, required, compatible_range, recommended_version, validation_rule)
@@ -570,24 +593,29 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
                     insRule.ExecuteNonQuery();
                 }
 
-                tx.Commit();
-                return 0;
+                    if (ownsTx) tx.Commit();
+                    return 0;
+                }
+                finally
+                {
+                    if (ownsTx) tx.Dispose();
+                }
             });
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task DeleteCustomProfileAsync(string profileId, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "DELETE FROM development_profiles WHERE id = $id AND is_built_in = 0;";
                 cmd.Parameters.AddWithValue("$id", profileId);
                 cmd.ExecuteNonQuery();
@@ -596,18 +624,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task InsertScanHistoryAsync(ScanHistoryEntry entry, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = """
                     INSERT OR IGNORE INTO scan_history (id, scanned_at, kind, project_id, project_path, project_name, ready, summary, payload_json, duration_ms)
                     VALUES ($id, $at, $kind, $pid, $ppath, $pname, $ready, $summary, $payload, $dur);
@@ -628,7 +656,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
@@ -638,13 +666,13 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         CancellationToken cancellationToken = default)
     {
         var safeLimit = Math.Clamp(limit, 1, 500);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
             {
                 var list = new List<ScanHistoryEntry>();
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = string.IsNullOrWhiteSpace(kindFilter)
                     ? """
                       SELECT id, scanned_at, kind, project_path, project_name, ready, summary, payload_json, project_id, duration_ms
@@ -685,18 +713,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task InsertInstallationHistoryAsync(InstallationHistoryEntry entry, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = """
                     INSERT OR IGNORE INTO installation_history (id, executed_at, plan_id, action_id, tool_id, package_id, target_version, status, summary, logs_json)
                     VALUES ($id, $at, $planId, $actId, $toolId, $pkgId, $ver, $status, $summary, $logs);
@@ -717,20 +745,20 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task<IReadOnlyList<InstallationHistoryEntry>> ListInstallationHistoryAsync(int limit = 50, CancellationToken cancellationToken = default)
     {
         var safeLimit = Math.Clamp(limit, 1, 500);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
             {
                 var list = new List<InstallationHistoryEntry>();
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = """
                     SELECT id, executed_at, plan_id, action_id, tool_id, package_id, target_version, status, summary, logs_json
                     FROM installation_history
@@ -750,18 +778,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task<(string PayloadJson, string FetchedAt)?> GetFeedCacheAsync(string toolId, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection<(string, string)?>(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "SELECT payload_json, fetched_at FROM feed_cache WHERE tool_id = $id;";
                 cmd.Parameters.AddWithValue("$id", toolId);
                 using var r = cmd.ExecuteReader();
@@ -770,18 +798,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task SaveFeedCacheAsync(string toolId, string payloadJson, string fetchedAt, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = """
                     INSERT INTO feed_cache (tool_id, payload_json, fetched_at)
                     VALUES ($id, $payload, $at)
@@ -796,18 +824,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task<(string PayloadJson, string FetchedAt)?> GetPackageMetadataCacheAsync(string cacheKey, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection<(string, string)?>(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "SELECT payload_json, fetched_at FROM package_metadata_cache WHERE cache_key = $key;";
                 cmd.Parameters.AddWithValue("$key", cacheKey);
                 using var r = cmd.ExecuteReader();
@@ -816,7 +844,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
@@ -828,12 +856,12 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         string fetchedAt,
         CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = """
                     INSERT INTO package_metadata_cache (cache_key, ecosystem, package_name, payload_json, fetched_at)
                     VALUES ($key, $eco, $pkg, $payload, $at)
@@ -850,18 +878,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task<string?> GetAppSettingAsync(string key, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "SELECT value_json FROM application_settings WHERE key = $key;";
                 cmd.Parameters.AddWithValue("$key", key);
                 return cmd.ExecuteScalar() as string;
@@ -869,18 +897,18 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task SaveAppSettingAsync(string key, string valueJson, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = """
                     INSERT INTO application_settings (key, value_json, updated_at)
                     VALUES ($key, $val, $now)
@@ -895,59 +923,66 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task SaveToolDetectionsAsync(IReadOnlyList<DetectionResult> detections, string scannedAt, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var tx = conn.BeginTransaction();
-                foreach (var det in detections)
+                var (tx, ownsTx) = BeginOrReuseTransaction(conn);
+                try
                 {
-                    using var cmd = conn.CreateCommand();
-                    cmd.Transaction = tx;
-                    cmd.CommandText = """
-                        INSERT INTO tool_detections (tool_id, status, active_version, active_path, payload_json, scanned_at)
-                        VALUES ($id, $status, $ver, $path, $payload, $at)
-                        ON CONFLICT(tool_id) DO UPDATE SET
-                            status = excluded.status,
-                            active_version = excluded.active_version,
-                            active_path = excluded.active_path,
-                            payload_json = excluded.payload_json,
-                            scanned_at = excluded.scanned_at;
-                        """;
-                    cmd.Parameters.AddWithValue("$id", det.ToolId);
-                    cmd.Parameters.AddWithValue("$status", det.Status.ToString());
-                    cmd.Parameters.AddWithValue("$ver", (object?)det.ActiveVersion ?? DBNull.Value);
-                    cmd.Parameters.AddWithValue("$path", (object?)det.ActivePath ?? DBNull.Value);
-                    cmd.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(det, JsonOptions));
-                    cmd.Parameters.AddWithValue("$at", scannedAt);
-                    cmd.ExecuteNonQuery();
+                    foreach (var det in detections)
+                    {
+                        using var cmd = CreateCommand(conn);
+                        cmd.Transaction = tx;
+                        cmd.CommandText = """
+                            INSERT INTO tool_detections (tool_id, status, active_version, active_path, payload_json, scanned_at)
+                            VALUES ($id, $status, $ver, $path, $payload, $at)
+                            ON CONFLICT(tool_id) DO UPDATE SET
+                                status = excluded.status,
+                                active_version = excluded.active_version,
+                                active_path = excluded.active_path,
+                                payload_json = excluded.payload_json,
+                                scanned_at = excluded.scanned_at;
+                            """;
+                        cmd.Parameters.AddWithValue("$id", det.ToolId);
+                        cmd.Parameters.AddWithValue("$status", det.Status.ToString());
+                        cmd.Parameters.AddWithValue("$ver", (object?)det.ActiveVersion ?? DBNull.Value);
+                        cmd.Parameters.AddWithValue("$path", (object?)det.ActivePath ?? DBNull.Value);
+                        cmd.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(det, JsonOptions));
+                        cmd.Parameters.AddWithValue("$at", scannedAt);
+                        cmd.ExecuteNonQuery();
+                    }
+                    if (ownsTx) tx.Commit();
+                    return 0;
                 }
-                tx.Commit();
-                return 0;
+                finally
+                {
+                    if (ownsTx) tx.Dispose();
+                }
             });
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task<IReadOnlyList<DetectionResult>> GetLatestToolDetectionsAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return ExecuteWithConnection(conn =>
             {
                 var list = new List<DetectionResult>();
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = "SELECT payload_json FROM tool_detections ORDER BY tool_id ASC;";
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
@@ -967,72 +1002,79 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task SaveRemediationPlanAsync(RemediationPlan plan, string planKind, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var tx = conn.BeginTransaction();
-                using (var cmd = conn.CreateCommand())
+                var (tx, ownsTx) = BeginOrReuseTransaction(conn);
+                try
                 {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = """
-                        INSERT INTO remediation_plans (plan_id, plan_kind, project_path, created_at, expires_at, payload_json)
-                        VALUES ($pid, $kind, $ppath, $cat, $eat, $payload)
-                        ON CONFLICT(plan_id) DO UPDATE SET payload_json = excluded.payload_json;
-                        """;
-                    cmd.Parameters.AddWithValue("$pid", plan.PlanId);
-                    cmd.Parameters.AddWithValue("$kind", planKind);
-                    cmd.Parameters.AddWithValue("$ppath", plan.ProjectPath);
-                    cmd.Parameters.AddWithValue("$cat", plan.CreatedAt);
-                    cmd.Parameters.AddWithValue("$eat", plan.ExpiresAt);
-                    cmd.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(plan, JsonOptions));
-                    cmd.ExecuteNonQuery();
-                }
+                    using (var cmd = CreateCommand(conn))
+                    {
+                        cmd.Transaction = tx;
+                        cmd.CommandText = """
+                            INSERT INTO remediation_plans (plan_id, plan_kind, project_path, created_at, expires_at, payload_json)
+                            VALUES ($pid, $kind, $ppath, $cat, $eat, $payload)
+                            ON CONFLICT(plan_id) DO UPDATE SET payload_json = excluded.payload_json;
+                            """;
+                        cmd.Parameters.AddWithValue("$pid", plan.PlanId);
+                        cmd.Parameters.AddWithValue("$kind", planKind);
+                        cmd.Parameters.AddWithValue("$ppath", plan.ProjectPath);
+                        cmd.Parameters.AddWithValue("$cat", plan.CreatedAt);
+                        cmd.Parameters.AddWithValue("$eat", plan.ExpiresAt);
+                        cmd.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(plan, JsonOptions));
+                        cmd.ExecuteNonQuery();
+                    }
 
-                foreach (var act in plan.Actions)
+                    foreach (var act in plan.Actions)
+                    {
+                        using var actCmd = CreateCommand(conn);
+                        actCmd.Transaction = tx;
+                        actCmd.CommandText = """
+                            INSERT INTO remediation_actions (action_id, plan_id, tool_or_pkg_id, action_kind, status, target_version, logs_json)
+                            VALUES ($aid, $pid, $tid, $akind, $status, $ver, $logs)
+                            ON CONFLICT(action_id) DO UPDATE SET status = excluded.status, logs_json = excluded.logs_json;
+                            """;
+                        actCmd.Parameters.AddWithValue("$aid", act.ActionId);
+                        actCmd.Parameters.AddWithValue("$pid", plan.PlanId);
+                        actCmd.Parameters.AddWithValue("$tid", act.ToolId);
+                        actCmd.Parameters.AddWithValue("$akind", act.ActionKind);
+                        actCmd.Parameters.AddWithValue("$status", act.Status.ToString());
+                        actCmd.Parameters.AddWithValue("$ver", act.TargetVersion);
+                        actCmd.Parameters.AddWithValue("$logs", JsonSerializer.Serialize(act.Logs, JsonOptions));
+                        actCmd.ExecuteNonQuery();
+                    }
+
+                    if (ownsTx) tx.Commit();
+                    return 0;
+                }
+                finally
                 {
-                    using var actCmd = conn.CreateCommand();
-                    actCmd.Transaction = tx;
-                    actCmd.CommandText = """
-                        INSERT INTO remediation_actions (action_id, plan_id, tool_or_pkg_id, action_kind, status, target_version, logs_json)
-                        VALUES ($aid, $pid, $tid, $akind, $status, $ver, $logs)
-                        ON CONFLICT(action_id) DO UPDATE SET status = excluded.status, logs_json = excluded.logs_json;
-                        """;
-                    actCmd.Parameters.AddWithValue("$aid", act.ActionId);
-                    actCmd.Parameters.AddWithValue("$pid", plan.PlanId);
-                    actCmd.Parameters.AddWithValue("$tid", act.ToolId);
-                    actCmd.Parameters.AddWithValue("$akind", act.ActionKind);
-                    actCmd.Parameters.AddWithValue("$status", act.Status.ToString());
-                    actCmd.Parameters.AddWithValue("$ver", act.TargetVersion);
-                    actCmd.Parameters.AddWithValue("$logs", JsonSerializer.Serialize(act.Logs, JsonOptions));
-                    actCmd.ExecuteNonQuery();
+                    if (ownsTx) tx.Dispose();
                 }
-
-                tx.Commit();
-                return 0;
             });
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
     }
 
     public async Task UpdateRemediationActionAsync(string planId, PlanAction action, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ExecuteWithConnection(conn =>
             {
-                using var cmd = conn.CreateCommand();
+                using var cmd = CreateCommand(conn);
                 cmd.CommandText = """
                     UPDATE remediation_actions
                     SET status = $status, logs_json = $logs
@@ -1048,12 +1090,98 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
         finally
         {
-            _gate.Release();
+            if (gateAcquired) _gate.Release();
         }
+    }
+
+    public async Task RunInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (_ambientTx.Value is not null)
+        {
+            await action(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_sharedMemoryConnection is not null)
+            {
+                using var tx = _sharedMemoryConnection.BeginTransaction();
+                _ambientTx.Value = (_sharedMemoryConnection, tx);
+                try
+                {
+                    await action(cancellationToken).ConfigureAwait(false);
+                    tx.Commit();
+                }
+                catch
+                {
+                    tx.Rollback();
+                    throw;
+                }
+                finally
+                {
+                    _ambientTx.Value = null;
+                }
+            }
+            else
+            {
+                using var conn = DatabaseMigrator.OpenConfiguredConnection(_dbPath);
+                using var tx = conn.BeginTransaction();
+                _ambientTx.Value = (conn, tx);
+                try
+                {
+                    await action(cancellationToken).ConfigureAwait(false);
+                    tx.Commit();
+                }
+                catch
+                {
+                    tx.Rollback();
+                    throw;
+                }
+                finally
+                {
+                    _ambientTx.Value = null;
+                }
+            }
+        }
+        finally
+        {
+            if (gateAcquired) _gate.Release();
+        }
+    }
+
+    private async Task<bool> AcquireGateAsync(CancellationToken ct)
+    {
+        if (_ambientTx.Value is not null) return false;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        return true;
+    }
+
+    private (SqliteTransaction Tx, bool OwnsTx) BeginOrReuseTransaction(SqliteConnection conn)
+    {
+        if (_ambientTx.Value is { } active)
+        {
+            return (active.Tx, false);
+        }
+        return (conn.BeginTransaction(), true);
+    }
+
+    private SqliteCommand CreateCommand(SqliteConnection conn, SqliteTransaction? tx = null)
+    {
+        var cmd = conn.CreateCommand();
+        cmd.Transaction = tx ?? _ambientTx.Value?.Tx;
+        return cmd;
     }
 
     internal T ExecuteWithConnection<T>(Func<SqliteConnection, T> action)
     {
+        if (_ambientTx.Value is { } active)
+        {
+            return action(active.Conn);
+        }
+
         if (_sharedMemoryConnection is not null)
         {
             return action(_sharedMemoryConnection);
@@ -1102,7 +1230,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
     }
 
-    private static bool ProjectExistsByIdOrName(
+    private bool ProjectExistsByIdOrName(
         SqliteConnection conn,
         string id,
         string name,
@@ -1110,7 +1238,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         out string? error)
     {
         error = null;
-        using var idCmd = conn.CreateCommand();
+        using var idCmd = CreateCommand(conn);
         idCmd.CommandText = excludeId is null
             ? "SELECT COUNT(1) FROM projects WHERE id = $id;"
             : "SELECT COUNT(1) FROM projects WHERE id = $id AND id <> $ex;";
@@ -1122,7 +1250,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
             return true;
         }
 
-        using var nameCmd = conn.CreateCommand();
+        using var nameCmd = CreateCommand(conn);
         nameCmd.CommandText = excludeId is null
             ? "SELECT COUNT(1) FROM projects WHERE name = $name COLLATE NOCASE;"
             : "SELECT COUNT(1) FROM projects WHERE name = $name COLLATE NOCASE AND id <> $ex;";
@@ -1137,9 +1265,9 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         return false;
     }
 
-    private static ProjectRecord? FindProjectByRepositoryId(SqliteConnection conn, string repositoryId)
+    private ProjectRecord? FindProjectByRepositoryId(SqliteConnection conn, string repositoryId)
     {
-        using var cmd = conn.CreateCommand();
+        using var cmd = CreateCommand(conn);
         cmd.CommandText = "SELECT project_id FROM repositories WHERE id = $rid;";
         cmd.Parameters.AddWithValue("$rid", repositoryId);
         var projectId = cmd.ExecuteScalar() as string;
@@ -1310,12 +1438,12 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
     }
 
-    private static List<ProjectRecord> ReadAllProjects(SqliteConnection conn, string? filterProjectId = null)
+    private List<ProjectRecord> ReadAllProjects(SqliteConnection conn, string? filterProjectId = null)
     {
         var projects = new List<ProjectRecord>();
         var byId = new Dictionary<string, ProjectRecord>(StringComparer.OrdinalIgnoreCase);
 
-        using (var cmd = conn.CreateCommand())
+        using (var cmd = CreateCommand(conn))
         {
             cmd.CommandText = filterProjectId is null
                 ? "SELECT id, name, description, tags_json, notes, root_path, is_favourite, last_opened_at, revision FROM projects ORDER BY name COLLATE NOCASE ASC;"
@@ -1348,7 +1476,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
 
         var reposById = new Dictionary<string, RepositoryRecord>(StringComparer.OrdinalIgnoreCase);
-        using (var cmd = conn.CreateCommand())
+        using (var cmd = CreateCommand(conn))
         {
             cmd.CommandText = filterProjectId is null
                 ? "SELECT id, project_id, name, role, github_url, default_branch, local_path, preferred_ide FROM repositories ORDER BY sort_order ASC;"
@@ -1377,7 +1505,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
 
         if (reposById.Count > 0)
         {
-            using var cmd = conn.CreateCommand();
+            using var cmd = CreateCommand(conn);
             cmd.CommandText = "SELECT id, repository_id, label, executable, arguments_json, working_directory FROM saved_commands;";
             using var r = cmd.ExecuteReader();
             while (r.Read())
@@ -1395,7 +1523,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
             }
         }
 
-        using (var cmd = conn.CreateCommand())
+        using (var cmd = CreateCommand(conn))
         {
             cmd.CommandText = filterProjectId is null
                 ? "SELECT id, project_id, name, local_path, kind, notes FROM project_folders ORDER BY name COLLATE NOCASE ASC;"
@@ -1418,7 +1546,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
 
         var envsById = new Dictionary<string, EnvironmentRecord>(StringComparer.OrdinalIgnoreCase);
-        using (var cmd = conn.CreateCommand())
+        using (var cmd = CreateCommand(conn))
         {
             cmd.CommandText = filterProjectId is null
                 ? "SELECT id, project_id, name, sort_order, is_production FROM environments ORDER BY sort_order ASC;"
@@ -1443,7 +1571,7 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
 
         if (envsById.Count > 0)
         {
-            using var cmd = conn.CreateCommand();
+            using var cmd = CreateCommand(conn);
             cmd.CommandText = "SELECT id, environment_id, kind, label, fields_json, notes FROM resources;";
             using var r = cmd.ExecuteReader();
             while (r.Read())

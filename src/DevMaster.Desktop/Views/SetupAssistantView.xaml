@@ -11,11 +11,19 @@
 
         <controls:PageHeader Grid.Row="0"
                              Title="Setup Assistant"
-                             Description="Verify package availability via WinGet, generate installation/update plans, and execute with explicit approval.">
+                             Description="Verify package availability via WinGet, review exact commands, and execute installation/update plans with explicit approval.">
             <controls:PageHeader.ActionsContent>
-                <Button Content="Plan from Project Mismatches"
-                        Style="{StaticResource SecondaryButtonStyle}"
-                        Command="{Binding GeneratePlanFromProjectCommand}" />
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Cancel"
+                            Style="{StaticResource DestructiveButtonStyle}"
+                            Command="{Binding CancelActionCommand}"
+                            IsEnabled="{Binding IsWorking}"
+                            ToolTip="Cancel active installation or update"
+                            Margin="0,0,8,0" />
+                    <Button Content="Plan from Project Mismatches"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding GeneratePlanFromProjectCommand}" />
+                </StackPanel>
             </controls:PageHeader.ActionsContent>
         </controls:PageHeader>
 
@@ -24,12 +32,12 @@
             <StackPanel>
                 <Grid Margin="0,0,0,8">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="240" />
-                        <ColumnDefinition Width="12" />
-                        <ColumnDefinition Width="150" />
-                        <ColumnDefinition Width="12" />
-                        <ColumnDefinition Width="120" />
-                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="2*" MinWidth="180" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="*" MinWidth="120" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="10" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="8" />
                         <ColumnDefinition Width="Auto" />
@@ -47,16 +55,22 @@
 
                 <TextBlock Text="{Binding Availability.Message}"
                            Style="{StaticResource MetadataTextStyle}"
+                           TextWrapping="Wrap"
                            Visibility="{Binding Availability, Converter={StaticResource NullVisibilityConverter}}" />
+                <TextBlock Text="{Binding ProgressMessage}"
+                           Style="{StaticResource BodyTextStyle}"
+                           FontWeight="SemiBold"
+                           Margin="0,4,0,0"
+                           Visibility="{Binding ProgressMessage, Converter={StaticResource StringVisibilityConverter}}" />
             </StackPanel>
         </Border>
 
         <!-- Remediation Actions & Execution Logs -->
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="420" />
+                <ColumnDefinition Width="*" MinWidth="320" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="420" MinWidth="280" />
             </Grid.ColumnDefinitions>
 
             <ListBox Grid.Column="0"
@@ -76,23 +90,52 @@
                                                 Command="{Binding DataContext.ApproveAndExecuteActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}" />
                                     </StackPanel>
-                                    <TextBlock Text="{Binding TargetDescription}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding TargetDescription}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 </DockPanel>
                                 <TextBlock Text="{Binding Reason}" Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding VerificationProcedure}" Style="{StaticResource MetadataTextStyle}" Margin="0,2,0,0" />
+                                <TextBlock Text="{Binding VerificationProcedure}" Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
                         </Border>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
 
+            <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
+
             <Border Grid.Column="2" Style="{StaticResource SurfaceCardStyle}">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Text="Execution &amp; Verification Logs" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
-                    <ListBox ItemsSource="{Binding SelectedActionLogs}"
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right"
+                                Content="Retry"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                MinHeight="24"
+                                Padding="10,2"
+                                Command="{Binding RetryActionCommand}"
+                                Visibility="{Binding CanRetrySelectedAction, Converter={StaticResource BoolVisibilityConverter}}" />
+                        <TextBlock Text="Execution &amp; Verification Logs" Style="{StaticResource SectionHeadingTextStyle}" VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <Border Grid.Row="1"
+                            Style="{StaticResource CompactCardStyle}"
+                            Margin="0,0,0,8"
+                            Visibility="{Binding SelectedActionCommandPreview, Converter={StaticResource StringVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="Exact Command Preview" Style="{StaticResource MetadataTextStyle}" FontWeight="SemiBold" Margin="0,0,0,2" />
+                            <TextBlock Text="{Binding SelectedActionCommandPreview}" Style="{StaticResource MonospaceTextStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <ListBox Grid.Row="2"
+                             ItemsSource="{Binding SelectedActionLogs}"
                              FontFamily="{StaticResource MonoFontFamily}"
                              FontSize="11.5" />
-                </DockPanel>
+                </Grid>
             </Border>
         </Grid>
     </Grid>

@@ -16,6 +16,12 @@
             <controls:PageHeader.ActionsContent>
                 <StackPanel Orientation="Horizontal">
                     <CheckBox Content="Offline" IsChecked="{Binding OfflineMode}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <Button Content="Cancel"
+                            Style="{StaticResource DestructiveButtonStyle}"
+                            Command="{Binding CancelAnalysisCommand}"
+                            IsEnabled="{Binding IsAnalyzing}"
+                            Margin="0,0,8,0"
+                            ToolTip="Cancel active project scan" />
                     <Button Content="Analyze Project" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding AnalyzeAllCommand}" />
                 </StackPanel>
             </controls:PageHeader.ActionsContent>
@@ -44,7 +50,12 @@
         <Border Grid.Row="2" Style="{StaticResource CompactCardStyle}" Margin="0,0,0,10">
             <DockPanel>
                 <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding AnalysisReport.ProjectName, FallbackValue='Idle'}" Tone="{Binding HeadlineTone}" />
-                <TextBlock Text="{Binding StatusHeadline}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StatusHeadline}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding DependencyReport.AuditSummary}"
+                               Style="{StaticResource MetadataTextStyle}"
+                               Visibility="{Binding DependencyReport.AuditSummary, Converter={StaticResource StringVisibilityConverter}}" />
+                </StackPanel>
             </DockPanel>
         </Border>
 

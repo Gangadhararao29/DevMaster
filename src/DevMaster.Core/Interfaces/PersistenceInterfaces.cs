@@ -69,6 +69,9 @@ public interface IDevMasterStore
     // Remediation Plans
     Task SaveRemediationPlanAsync(RemediationPlan plan, string planKind, CancellationToken cancellationToken = default);
     Task UpdateRemediationActionAsync(string planId, PlanAction action, CancellationToken cancellationToken = default);
+
+    // Transactional execution
+    Task RunInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken = default) => action(cancellationToken);
 }
 
 public interface IConfigTransferService

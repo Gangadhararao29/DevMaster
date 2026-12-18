@@ -44,6 +44,8 @@ public static class CliRunner
         services.AddSingleton<IToolScanner, ToolScanner>();
         services.AddSingleton<IProjectAnalyzer, ProjectAnalyzer>();
         services.AddSingleton<IPackageMetadataService, PackageMetadataService>();
+        services.AddSingleton<IManifestDependencyParser, DevMaster.Application.Dependencies.ManifestDependencyParser>();
+        services.AddSingleton<ISecurityAuditService, SecurityAuditService>();
         services.AddSingleton<IProjectDependencyAnalyzer, ProjectDependencyAnalyzer>();
         services.AddSingleton<IDependencyExecutionService, DependencyExecutionService>();
         services.AddSingleton<IPlanGenerator, PlanGenerator>();
@@ -52,7 +54,11 @@ public static class CliRunner
         services.AddSingleton<IManifestExporter, ManifestExporter>();
         services.AddSingleton<IScanComparisonService, ScanComparisonService>();
 
-        return services.BuildServiceProvider();
+        return services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true
+        });
     }
 
     public static string FormatHelp() => """

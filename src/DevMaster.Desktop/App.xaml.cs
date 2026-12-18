@@ -79,6 +79,8 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IToolScanner, ToolScanner>();
         services.AddSingleton<IProjectAnalyzer, ProjectAnalyzer>();
         services.AddSingleton<IPackageMetadataService, PackageMetadataService>();
+        services.AddSingleton<IManifestDependencyParser, DevMaster.Application.Dependencies.ManifestDependencyParser>();
+        services.AddSingleton<ISecurityAuditService, SecurityAuditService>();
         services.AddSingleton<IProjectDependencyAnalyzer, ProjectDependencyAnalyzer>();
         services.AddSingleton<IDependencyExecutionService, DependencyExecutionService>();
         services.AddSingleton<IPlanGenerator, PlanGenerator>();
@@ -132,7 +134,11 @@ public partial class App : System.Windows.Application
         services.AddSingleton<MainWindowViewModel>();
         services.AddSingleton<MainWindow>();
 
-        return services.BuildServiceProvider();
+        return services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true
+        });
     }
 
     protected override async void OnStartup(StartupEventArgs e)

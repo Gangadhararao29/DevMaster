@@ -11,17 +11,21 @@ namespace DevMaster.Infrastructure.Dependencies;
 /// </summary>
 public sealed class ProjectDependencyAnalyzer : IProjectDependencyAnalyzer
 {
-    private readonly ManifestDependencyParser _parser = new();
+    private readonly IManifestDependencyParser _parser;
     private readonly IPackageMetadataService _metadataService;
-    private readonly SecurityAuditService _securityAudit = new();
+    private readonly ISecurityAuditService _securityAudit;
     private readonly IDevMasterStore _store;
 
     public ProjectDependencyAnalyzer(
         IPackageMetadataService metadataService,
-        IDevMasterStore store)
+        IDevMasterStore store,
+        IManifestDependencyParser? parser = null,
+        ISecurityAuditService? securityAudit = null)
     {
         _metadataService = metadataService;
         _store = store;
+        _parser = parser ?? new ManifestDependencyParser();
+        _securityAudit = securityAudit ?? new SecurityAuditService();
     }
 
     public async Task<DependencyAnalysisReport> AnalyzeAsync(
@@ -32,12 +36,19 @@ public sealed class ProjectDependencyAnalyzer : IProjectDependencyAnalyzer
         var context = await _parser.ParseAsync(projectPath, cancellationToken).ConfigureAwait(false);
         var warnings = new List<string>(context.Warnings);
 
-        var uniquePackages = context.ManifestDependencies
+        const int maxMetadataPackages = 80;
+        var allUniquePackages = context.ManifestDependencies
             .Select(d => (d.Ecosystem, d.Name))
             .Concat(context.LockfileEntries.Where(l => l.Classification == DependencyClassification.Direct).Select(l => (l.Ecosystem, l.Name)))
             .DistinctBy(x => $"{x.Ecosystem}:{x.Name.ToLowerInvariant()}")
-            .Take(80)
             .ToList();
+
+        if (allUniquePackages.Count > maxMetadataPackages)
+        {
+            warnings.Add($"Package metadata analysis was truncated to the first {maxMetadataPackages} of {allUniquePackages.Count} packages.");
+        }
+
+        var uniquePackages = allUniquePackages.Take(maxMetadataPackages).ToList();
 
         var metadataByKey = new Dictionary<string, PackageMetadata>(StringComparer.OrdinalIgnoreCase);
         using var throttle = new SemaphoreSlim(4, 4);
@@ -62,6 +73,25 @@ public sealed class ProjectDependencyAnalyzer : IProjectDependencyAnalyzer
         await Task.WhenAll(metaTasks).ConfigureAwait(false);
 
         var dependencies = DependencyInventoryAndRecommendationEngine.BuildInventory(context, metadataByKey);
+        if (!offline)
+        {
+            var unavailableCount = dependencies.Count(d =>
+                d.Classification == DependencyClassification.Direct &&
+                d.MetadataSource == MetadataSource.Unavailable);
+            if (unavailableCount > 0)
+            {
+                warnings.Add($"Package metadata was unavailable for {unavailableCount} direct package(s); latest-version and compatibility analysis is incomplete.");
+            }
+        }
+
+        var inconsistentLockCount = dependencies.Count(d =>
+            d.Classification == DependencyClassification.Direct &&
+            d.CompatibilityReason.StartsWith("Lockfile ", StringComparison.Ordinal));
+        if (inconsistentLockCount > 0)
+        {
+            warnings.Add($"{inconsistentLockCount} direct package(s) are missing from or inconsistent with the detected lockfile(s).");
+        }
+
         var audit = await _securityAudit.AuditAsync(context, dependencies, offline, cancellationToken).ConfigureAwait(false);
         warnings.AddRange(audit.Warnings);
 

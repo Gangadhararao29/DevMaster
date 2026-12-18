@@ -30,8 +30,30 @@ public static class DependencyInventoryAndRecommendationEngine
             var resolvedEntry = locks?.FirstOrDefault();
             var resolvedVer = resolvedEntry?.ResolvedVersion ?? ExtractDeclaredBaseline(dep.DeclaredVersion);
 
+            var hasEcosystemLockfile = context.LockfileEntries.Any(l => l.Ecosystem == dep.Ecosystem);
+            var lockfileInconsistent = false;
+            if (hasEcosystemLockfile)
+            {
+                if (resolvedEntry is null)
+                {
+                    lockfileInconsistent = true;
+                }
+                else if (dep.Ecosystem == Ecosystem.NodeJs &&
+                         !string.IsNullOrWhiteSpace(dep.DeclaredVersion) &&
+                         !SemverMatcher.SatisfiesRange(resolvedEntry.ResolvedVersion, dep.DeclaredVersion))
+                {
+                    lockfileInconsistent = true;
+                }
+            }
+
             metadataByKey.TryGetValue(key, out var meta);
             var (compat, latestCompat, reason) = EvaluateCompatibility(dep.Ecosystem, dep.DeclaredVersion, resolvedVer, meta, context, dep.TargetFrameworks);
+            if (lockfileInconsistent)
+            {
+                reason = resolvedEntry is null
+                    ? $"Lockfile is missing '{dep.Name}' declared in '{dep.SourceManifest}'. {reason}"
+                    : $"Lockfile resolved '{resolvedEntry.ResolvedVersion}' does not satisfy declared range '{dep.DeclaredVersion}'. {reason}";
+            }
 
             var updateKind = resolvedVer is not null && meta?.LatestStableVersion is not null
                 ? SemverMatcher.ClassifyUpdate(resolvedVer, meta.LatestStableVersion)
@@ -39,7 +61,7 @@ public static class DependencyInventoryAndRecommendationEngine
 
             var status = !string.IsNullOrWhiteSpace(meta?.DeprecatedMessage)
                 ? DependencyStatus.Deprecated
-                : resolvedEntry is null && context.DetectedLockfiles.Count == 0
+                : resolvedEntry is null && !hasEcosystemLockfile
                     ? DependencyStatus.MissingLockfile
                     : updateKind switch
                     {
@@ -69,7 +91,7 @@ public static class DependencyInventoryAndRecommendationEngine
                 DeprecatedMessage: meta?.DeprecatedMessage,
                 Status: status,
                 MetadataSource: meta?.Source ?? MetadataSource.Unavailable,
-                IsStale: meta?.IsStale ?? false,
+                IsStale: (meta?.IsStale ?? false) || lockfileInconsistent,
                 ParentPackages: []));
         }
 

@@ -33,6 +33,21 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _offlineMode;
     [ObservableProperty] private DiagnosticsSummary? _diagnostics;
     [ObservableProperty] private string _importStatusMessage = string.Empty;
+    [ObservableProperty] private string _selectedCategory = "General";
+
+    public IReadOnlyList<string> Categories { get; } = ["General", "Developer Tools", "Storage & Migration", "Diagnostics"];
+    public bool IsGeneralCategory => SelectedCategory == "General";
+    public bool IsDeveloperToolsCategory => SelectedCategory == "Developer Tools";
+    public bool IsStorageCategory => SelectedCategory == "Storage & Migration";
+    public bool IsDiagnosticsCategory => SelectedCategory == "Diagnostics";
+
+    partial void OnSelectedCategoryChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsGeneralCategory));
+        OnPropertyChanged(nameof(IsDeveloperToolsCategory));
+        OnPropertyChanged(nameof(IsStorageCategory));
+        OnPropertyChanged(nameof(IsDiagnosticsCategory));
+    }
 
     public ObservableCollection<LaunchToolStatus> LaunchTools { get; } = [];
 

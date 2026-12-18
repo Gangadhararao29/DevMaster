@@ -28,6 +28,11 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
     [ObservableProperty] private PackageAvailabilityResult? _availability;
     [ObservableProperty] private RemediationPlan? _currentPlan;
     [ObservableProperty] private PlanAction? _selectedAction;
+    [ObservableProperty] private string _progressMessage = string.Empty;
+    [ObservableProperty] private string _selectedActionCommandPreview = string.Empty;
+    [ObservableProperty] private bool _canRetrySelectedAction;
+
+    private CancellationTokenSource? _executionCts;
 
     public IReadOnlyList<ToolDefinition> AvailableTools { get; }
     public ObservableCollection<PlanAction> PlanActions { get; } = [];
@@ -79,6 +84,13 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
         if (value is not null)
         {
             foreach (var l in value.Logs) SelectedActionLogs.Add(l);
+            SelectedActionCommandPreview = $"{value.Command.Executable} {string.Join(' ', value.Command.Args)}".Trim();
+            CanRetrySelectedAction = value.Status is PlanActionStatus.Failed or PlanActionStatus.Cancelled;
+        }
+        else
+        {
+            SelectedActionCommandPreview = string.Empty;
+            CanRetrySelectedAction = false;
         }
     }
 
@@ -143,12 +155,41 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void CancelAction()
+    {
+        _executionCts?.Cancel();
+        ProgressMessage = "Cancelling...";
+    }
+
+    [RelayCommand]
+    public Task RetryActionAsync(PlanAction? action)
+    {
+        var target = action ?? SelectedAction;
+        if (target is null) return Task.CompletedTask;
+        target.Status = PlanActionStatus.PendingApproval;
+        CanRetrySelectedAction = false;
+        return ApproveAndExecuteActionAsync(target);
+    }
+
+    [RelayCommand]
     public async Task ApproveAndExecuteActionAsync(PlanAction? action)
     {
         var target = action ?? SelectedAction;
         if (target is null) return;
 
+        if (CurrentPlan is not null &&
+            DateTimeOffset.TryParse(CurrentPlan.ExpiresAt, out var expiresAt) &&
+            DateTimeOffset.UtcNow > expiresAt)
+        {
+            _notifications.Notify(
+                "Plan expired",
+                "This remediation plan has expired. Re-run System Doctor or Project Doctor to generate a fresh plan.",
+                StatusTone.Warning);
+            return;
+        }
+
         var cmdDisplay = $"{target.Command.Executable} {string.Join(' ', target.Command.Args)}";
+        SelectedActionCommandPreview = cmdDisplay;
         var approved = await _dialogService.RequestApprovalAsync(
             $"Approve Setup Action: {target.DisplayName}",
             $"Reason: {target.Reason}\n\nVerification: {target.VerificationProcedure}",
@@ -159,10 +200,14 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
 
         if (!approved) return;
 
+        _executionCts?.Dispose();
+        _executionCts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
         IsWorking = true;
+        ProgressMessage = $"Executing: {cmdDisplay}...";
         try
         {
-            await _executor.ExecuteActionAsync(target, approved: true);
+            await _executor.ExecuteActionAsync(target, approved: true, _executionCts.Token);
+            ProgressMessage = target.Status == PlanActionStatus.Verified ? "Verified." : $"Finished: {target.Status}";
             if (CurrentPlan is not null)
             {
                 await _store.UpdateRemediationActionAsync(CurrentPlan.PlanId, target);
@@ -170,15 +215,25 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
 
             SelectedActionLogs.Clear();
             foreach (var l in target.Logs) SelectedActionLogs.Add(l);
+            CanRetrySelectedAction = target.Status is PlanActionStatus.Failed or PlanActionStatus.Cancelled;
 
             _notifications.Notify(
                 target.Status == PlanActionStatus.Verified ? "Action verified" : "Action finished",
                 target.Logs.LastOrDefault() ?? target.Status.ToString(),
                 target.Status == PlanActionStatus.Verified ? StatusTone.Success : StatusTone.Warning);
         }
+        catch (OperationCanceledException)
+        {
+            target.Status = PlanActionStatus.Cancelled;
+            CanRetrySelectedAction = true;
+            ProgressMessage = "Cancelled.";
+            _notifications.Notify("Action cancelled", $"Cancelled execution of {target.DisplayName}.", StatusTone.Warning);
+        }
         finally
         {
             IsWorking = false;
+            _executionCts?.Dispose();
+            _executionCts = null;
         }
     }
 

@@ -11,7 +11,7 @@ namespace DevMaster.Application.Dependencies;
 /// Read-only dependency parser extracting direct & transitive packages from npm/pnpm/yarn manifests & lockfiles,
 /// plus .NET .csproj / Directory.Build.props / Directory.Packages.props (CPM) / packages.lock.json.
 /// </summary>
-public sealed class ManifestDependencyParser
+public sealed class ManifestDependencyParser : IManifestDependencyParser
 {
     private const int MaxDepth = 3;
     private const long MaxManifestBytes = 5L * 1024 * 1024;
@@ -46,13 +46,21 @@ public sealed class ManifestDependencyParser
         var nodeAuditScopes = new List<NodeAuditScope>();
         var dotnetAuditTargets = new List<DotnetAuditTarget>();
 
-        // 1. Central Package Management (Directory.Packages.props)
+        // 1. Central Package Management (Directory.Packages.props) & Directory.Build.props
         var cpmVersions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in discovered.Where(f => f.Name.Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase)))
         {
             detectedManifests.Add(file.RelPath);
             await ParseCpmPropsAsync(file, cpmVersions, warnings, cancellationToken).ConfigureAwait(false);
         }
+
+        var sharedBuildTfms = new List<string>();
+        foreach (var file in discovered.Where(f => f.Name.Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase)))
+        {
+            detectedManifests.Add(file.RelPath);
+            await ParseDirectoryBuildPropsAsync(file, sharedBuildTfms, warnings, cancellationToken).ConfigureAwait(false);
+        }
+        foreach (var tfm in sharedBuildTfms) dotnetTfms.Add(tfm);
 
         // 2. package.json files
         var packageJsonFiles = discovered.Where(f => f.Name.Equals("package.json", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -150,7 +158,7 @@ public sealed class ManifestDependencyParser
             packageManagers.Add(PackageManagerKind.NuGet);
             dotnetAuditTargets.Add(new DotnetAuditTarget(projFile.RelPath, [projFile.RelPath]));
 
-            await ParseDotNetProjectAsync(projFile, cpmVersions, dotnetTfms, manifestDeps, warnings, cancellationToken).ConfigureAwait(false);
+            await ParseDotNetProjectAsync(projFile, cpmVersions, sharedBuildTfms, dotnetTfms, manifestDeps, warnings, cancellationToken).ConfigureAwait(false);
 
             var projDir = Path.GetDirectoryName(projFile.FullPath) ?? normalizedRoot;
             var lockPath = Path.Combine(projDir, "packages.lock.json");
@@ -428,9 +436,46 @@ public sealed class ManifestDependencyParser
         }
     }
 
+    private static async Task ParseDirectoryBuildPropsAsync(
+        DepFileInfo file,
+        List<string> sharedTfms,
+        List<string> warnings,
+        CancellationToken ct)
+    {
+        try
+        {
+            var raw = await File.ReadAllTextAsync(file.FullPath, ct).ConfigureAwait(false);
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+            using var sr = new StringReader(raw);
+            using var xr = XmlReader.Create(sr, settings);
+            var doc = XDocument.Load(xr);
+            var root = doc.Root;
+            if (root is null) return;
+
+            var tfms = root.Descendants()
+                .Where(e => e.Name.LocalName.Equals("TargetFramework", StringComparison.OrdinalIgnoreCase) ||
+                            e.Name.LocalName.Equals("TargetFrameworks", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(e => e.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var tfm in tfms)
+            {
+                if (!sharedTfms.Contains(tfm, StringComparer.OrdinalIgnoreCase))
+                {
+                    sharedTfms.Add(tfm);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            warnings.Add($"Could not parse {file.RelPath}: {ex.Message}");
+        }
+    }
+
     private static async Task ParseDotNetProjectAsync(
         DepFileInfo file,
         IReadOnlyDictionary<string, string> cpmVersions,
+        IReadOnlyList<string> sharedBuildTfms,
         HashSet<string> dotnetTfms,
         List<ParsedManifestDependency> deps,
         List<string> warnings,
@@ -453,10 +498,30 @@ public sealed class ManifestDependencyParser
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
+            if (projTfms.Count == 0 && sharedBuildTfms.Count > 0)
+            {
+                projTfms = sharedBuildTfms.ToList();
+            }
+
             foreach (var tfm in projTfms) dotnetTfms.Add(tfm);
 
+            var projDirAbs = Path.GetDirectoryName(file.FullPath) ?? string.Empty;
             foreach (var el in root.Descendants())
             {
+                if (el.Name.LocalName.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase))
+                {
+                    var refInclude = el.Attribute("Include")?.Value?.Trim();
+                    if (!string.IsNullOrWhiteSpace(refInclude))
+                    {
+                        var resolvedRef = Path.GetFullPath(Path.Combine(projDirAbs, refInclude.Replace('\\', Path.DirectorySeparatorChar)));
+                        if (!File.Exists(resolvedRef))
+                        {
+                            warnings.Add($"Missing ProjectReference '{refInclude}' in {file.RelPath}.");
+                        }
+                    }
+                    continue;
+                }
+
                 if (!el.Name.LocalName.Equals("PackageReference", StringComparison.OrdinalIgnoreCase)) continue;
                 var pkgName = el.Attribute("Include")?.Value?.Trim();
                 if (string.IsNullOrWhiteSpace(pkgName)) continue;
@@ -517,6 +582,7 @@ public sealed class ManifestDependencyParser
                     if (string.IsNullOrWhiteSpace(resolved)) continue;
 
                     var typeStr = pkgObj.TryGetProperty("type", out var tEl) ? tEl.GetString() : "Direct";
+                    if (string.Equals(typeStr, "Project", StringComparison.OrdinalIgnoreCase)) continue;
                     var cls = string.Equals(typeStr, "Direct", StringComparison.OrdinalIgnoreCase)
                         ? DependencyClassification.Direct
                         : DependencyClassification.Transitive;

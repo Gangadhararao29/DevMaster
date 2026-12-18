@@ -47,11 +47,11 @@
 
         <Grid Grid.Row="1" Visibility="{Binding HasProject, Converter={StaticResource BoolVisibilityConverter}}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="320" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="340" />
+                <ColumnDefinition Width="320" MinWidth="220" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="*" MinWidth="320" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="340" MinWidth="240" />
             </Grid.ColumnDefinitions>
 
             <!-- LEFT COLUMN: Repositories, Folders & Runnable Targets -->
@@ -184,6 +184,7 @@
             </ScrollViewer>
 
             <!-- CENTER COLUMN: Markdown README + Outline -->
+            <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
             <Border Grid.Column="2" Style="{StaticResource SurfaceCardStyle}" Padding="0">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -258,6 +259,7 @@
             </Border>
 
             <!-- RIGHT COLUMN: Environments & Resources -->
+            <GridSplitter Grid.Column="3" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
             <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto">
                 <Border Style="{StaticResource SurfaceCardStyle}">
                     <StackPanel>

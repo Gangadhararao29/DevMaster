@@ -87,6 +87,22 @@ public interface IPackageMetadataService
         CancellationToken cancellationToken = default);
 }
 
+public interface IManifestDependencyParser
+{
+    Task<ProjectDependencyContext> ParseAsync(
+        string projectPath,
+        CancellationToken cancellationToken = default);
+}
+
+public interface ISecurityAuditService
+{
+    Task<SecurityAuditOutcome> AuditAsync(
+        ProjectDependencyContext context,
+        IReadOnlyList<NormalizedDependency> dependencies,
+        bool offline,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IProjectDependencyAnalyzer
 {
     Task<DependencyAnalysisReport> AnalyzeAsync(
@@ -102,6 +118,12 @@ public interface IDependencyExecutionService
         IReadOnlyList<string>? selectedRecommendationIds = null);
 
     Task<DependencyExecutionAction> ExecuteActionAsync(
+        DependencyExecutionAction action,
+        bool approved,
+        CancellationToken cancellationToken = default);
+
+    Task<DependencyExecutionAction> ExecuteActionAsync(
+        DependencyExecutionPlan plan,
         DependencyExecutionAction action,
         bool approved,
         CancellationToken cancellationToken = default);

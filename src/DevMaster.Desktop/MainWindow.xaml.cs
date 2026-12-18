@@ -19,6 +19,8 @@ public partial class MainWindow : FluentWindow
     private readonly INavigationService _navigationService;
     private readonly IRunTracker _runTracker;
     private bool _forceExit;
+    private bool _isSavingBeforeClose;
+    private bool _shellStateSaved;
 
     public MainWindow(
         MainWindowViewModel viewModel,
@@ -144,17 +146,13 @@ public partial class MainWindow : FluentWindow
         }
     }
 
-    private void OnNotificationsClick(object sender, RoutedEventArgs e)
-    {
-        var count = _viewModel.Notifications.History.Count;
-        var summary = count == 0
-            ? "No notifications yet."
-            : string.Join(Environment.NewLine, _viewModel.Notifications.History.Take(5).Select(n => $"[{n.Tone}] {n.Title}: {n.Message}"));
-        _viewModel.Notifications.Notify("Notifications", count == 0 ? summary : $"{count} notification(s) recorded.", StatusTone.Info);
-    }
-
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
+        if (_shellStateSaved)
+        {
+            return;
+        }
+
         if (!_forceExit && _runTracker.ActiveRunCount > 0)
         {
             var count = _runTracker.ActiveRunCount;
@@ -175,12 +173,44 @@ public partial class MainWindow : FluentWindow
             _forceExit = true;
         }
 
+        e.Cancel = true;
+        if (_isSavingBeforeClose)
+        {
+            return;
+        }
+
+        _isSavingBeforeClose = true;
         var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-        _viewModel.SaveShellStateAsync(
-            bounds.Width,
-            bounds.Height,
-            bounds.Left,
-            bounds.Top,
-            WindowState == WindowState.Maximized).GetAwaiter().GetResult();
+        var isMaximized = WindowState == WindowState.Maximized;
+        _ = CompleteAsyncShutdownAsync(bounds, isMaximized);
+    }
+
+    private async Task CompleteAsyncShutdownAsync(Rect bounds, bool isMaximized)
+    {
+        try
+        {
+            if (_forceExit && _runTracker.ActiveRunCount > 0)
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await _runTracker.StopAllAsync(cts.Token);
+            }
+
+            await _viewModel.SaveShellStateAsync(
+                bounds.Width,
+                bounds.Height,
+                bounds.Left,
+                bounds.Top,
+                isMaximized);
+        }
+        catch
+        {
+            // Best-effort persistence on shutdown; never block window close.
+        }
+        finally
+        {
+            _shellStateSaved = true;
+            _isSavingBeforeClose = false;
+            Close();
+        }
     }
 }

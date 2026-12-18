@@ -3,6 +3,7 @@ using System.Text;
 using DevMaster.Core.Common;
 using DevMaster.Core.Interfaces;
 using DevMaster.Core.Models;
+using DevMaster.Core.Validation;
 
 namespace DevMaster.Infrastructure.Diagnostics;
 
@@ -49,7 +50,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
             InstallHistoryCount: installs.Count,
             ActiveRunCount: _runTracker.ActiveRunCount,
             LatestLogFile: latestLog,
-            RecentLogLines: recentLines,
+            RecentLogLines: recentLines.Select(SensitiveDataRedactor.Redact).ToList(),
             LaunchTools: tools);
     }
 
@@ -82,7 +83,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
             sb.AppendLine("```text");
             foreach (var line in d.RecentLogLines)
             {
-                sb.AppendLine(line);
+                sb.AppendLine(SensitiveDataRedactor.Redact(line));
             }
             sb.AppendLine("```");
         }

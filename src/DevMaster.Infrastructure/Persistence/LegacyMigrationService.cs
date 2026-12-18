@@ -105,75 +105,82 @@ public sealed class LegacyMigrationService : ILegacyMigrationService
         var folders = 0;
         var envs = 0;
         var resources = 0;
-
-        foreach (var project in config.Applications)
-        {
-            if (favSet.Contains(project.Id))
-            {
-                project.IsFavourite = true;
-            }
-
-            if (existingById.TryGetValue(project.Id, out var match) ||
-                existingByName.TryGetValue(project.Name, out match))
-            {
-                project.Id = match.Id;
-                await _store.UpdateProjectAsync(project, match.Revision, cancellationToken).ConfigureAwait(false);
-                updated++;
-            }
-            else
-            {
-                await _store.CreateProjectAsync(project, cancellationToken).ConfigureAwait(false);
-                imported++;
-            }
-
-            repos += project.Repositories.Count;
-            folders += project.Folders.Count;
-            envs += project.Environments.Count;
-            resources += project.Environments.Sum(e => e.Resources.Count);
-        }
-
         var toolOverridesImported = 0;
         var repoOverridesImported = 0;
 
-        if (userState is not null)
+        await _store.RunInTransactionAsync(async txCt =>
         {
-            foreach (var kv in userState.ToolPaths)
+            foreach (var project in config.Applications)
             {
-                if (string.IsNullOrWhiteSpace(kv.Value)) continue;
-                await _store.SetToolPathOverrideAsync(kv.Key, kv.Value, cancellationToken).ConfigureAwait(false);
-                toolOverridesImported++;
-            }
-
-            foreach (var kv in userState.LocalRepositoryPathOverrides)
-            {
-                if (string.IsNullOrWhiteSpace(kv.Value)) continue;
-                try
+                if (favSet.Contains(project.Id))
                 {
-                    await _store.SetRepositoryPathOverrideAsync(kv.Key, kv.Value, cancellationToken).ConfigureAwait(false);
-                    repoOverridesImported++;
+                    project.IsFavourite = true;
                 }
-                catch (DomainValidationException ex)
+
+                if (existingById.TryGetValue(project.Id, out var match) ||
+                    existingByName.TryGetValue(project.Name, out match))
                 {
-                    warnings.Add($"Skipped invalid repository path override for '{kv.Key}': {ex.Message}");
+                    project.Id = match.Id;
+                    PreserveExistingChildIds(project, match);
+
+                    if (!AreProjectsEquivalent(project, match))
+                    {
+                        await _store.UpdateProjectAsync(project, match.Revision, txCt).ConfigureAwait(false);
+                        updated++;
+                    }
+                }
+                else
+                {
+                    await _store.CreateProjectAsync(project, txCt).ConfigureAwait(false);
+                    imported++;
+                }
+
+                repos += project.Repositories.Count;
+                folders += project.Folders.Count;
+                envs += project.Environments.Count;
+                resources += project.Environments.Sum(e => e.Resources.Count);
+            }
+
+            if (userState is not null)
+            {
+                foreach (var kv in userState.ToolPaths)
+                {
+                    if (string.IsNullOrWhiteSpace(kv.Value)) continue;
+                    await _store.SetToolPathOverrideAsync(kv.Key, kv.Value, txCt).ConfigureAwait(false);
+                    toolOverridesImported++;
+                }
+
+                foreach (var kv in userState.LocalRepositoryPathOverrides)
+                {
+                    if (string.IsNullOrWhiteSpace(kv.Value)) continue;
+                    try
+                    {
+                        await _store.SetRepositoryPathOverrideAsync(kv.Key, kv.Value, txCt).ConfigureAwait(false);
+                        repoOverridesImported++;
+                    }
+                    catch (DomainValidationException ex)
+                    {
+                        warnings.Add($"Skipped invalid repository path override for '{kv.Key}': {ex.Message}");
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(userState.LastSelectedApplicationId))
+                {
+                    await _store.SaveAppSettingAsync(
+                        "lastSelectedProjectId",
+                        JsonSerializer.Serialize(userState.LastSelectedApplicationId, JsonOptions),
+                        txCt).ConfigureAwait(false);
+                }
+
+                if (userState.LastSelectedEnvironmentByApp.Count > 0)
+                {
+                    await _store.SaveAppSettingAsync(
+                        "lastSelectedEnvironmentByProject",
+                        JsonSerializer.Serialize(userState.LastSelectedEnvironmentByApp, JsonOptions),
+                        txCt).ConfigureAwait(false);
                 }
             }
-
-            if (!string.IsNullOrWhiteSpace(userState.LastSelectedApplicationId))
-            {
-                await _store.SaveAppSettingAsync(
-                    "lastSelectedProjectId",
-                    JsonSerializer.Serialize(userState.LastSelectedApplicationId, JsonOptions),
-                    cancellationToken).ConfigureAwait(false);
-            }
-
-            if (userState.LastSelectedEnvironmentByApp.Count > 0)
-            {
-                await _store.SaveAppSettingAsync(
-                    "lastSelectedEnvironmentByProject",
-                    JsonSerializer.Serialize(userState.LastSelectedEnvironmentByApp, JsonOptions),
-                    cancellationToken).ConfigureAwait(false);
-            }
-        }
+        }, cancellationToken).ConfigureAwait(false);
 
         return new LegacyImportReport(
             Succeeded: true,
@@ -314,26 +321,29 @@ public sealed class LegacyMigrationService : ILegacyMigrationService
 
         if (!dryRun)
         {
-            foreach (var scan in scanEntries)
+            await _store.RunInTransactionAsync(async txCt =>
             {
-                await _store.InsertScanHistoryAsync(scan, cancellationToken).ConfigureAwait(false);
-            }
-            foreach (var inst in installEntries)
-            {
-                await _store.InsertInstallationHistoryAsync(inst, cancellationToken).ConfigureAwait(false);
-            }
-            foreach (var profile in profiles)
-            {
-                await _store.SaveCustomProfileAsync(profile, cancellationToken).ConfigureAwait(false);
-            }
-            foreach (var feed in feedEntries)
-            {
-                await _store.SaveFeedCacheAsync(feed.ToolId, feed.Payload, feed.FetchedAt, cancellationToken).ConfigureAwait(false);
-            }
-            foreach (var meta in metaEntries)
-            {
-                await _store.SavePackageMetadataCacheAsync(meta.Key, meta.Eco, meta.Pkg, meta.Payload, meta.FetchedAt, cancellationToken).ConfigureAwait(false);
-            }
+                foreach (var scan in scanEntries)
+                {
+                    await _store.InsertScanHistoryAsync(scan, txCt).ConfigureAwait(false);
+                }
+                foreach (var inst in installEntries)
+                {
+                    await _store.InsertInstallationHistoryAsync(inst, txCt).ConfigureAwait(false);
+                }
+                foreach (var profile in profiles)
+                {
+                    await _store.SaveCustomProfileAsync(profile, txCt).ConfigureAwait(false);
+                }
+                foreach (var feed in feedEntries)
+                {
+                    await _store.SaveFeedCacheAsync(feed.ToolId, feed.Payload, feed.FetchedAt, txCt).ConfigureAwait(false);
+                }
+                foreach (var meta in metaEntries)
+                {
+                    await _store.SavePackageMetadataCacheAsync(meta.Key, meta.Eco, meta.Pkg, meta.Payload, meta.FetchedAt, txCt).ConfigureAwait(false);
+                }
+            }, cancellationToken).ConfigureAwait(false);
         }
 
         return new LegacyImportReport(
@@ -353,6 +363,64 @@ public sealed class LegacyMigrationService : ILegacyMigrationService
             ProfilesImported: profiles.Count,
             Warnings: warnings,
             Errors: errors);
+    }
+
+    private static void PreserveExistingChildIds(ProjectRecord incoming, ProjectRecord existing)
+    {
+        foreach (var repo in incoming.Repositories)
+        {
+            var matchRepo = existing.Repositories.FirstOrDefault(r =>
+                r.Id.Equals(repo.Id, StringComparison.OrdinalIgnoreCase) ||
+                r.Name.Equals(repo.Name, StringComparison.OrdinalIgnoreCase));
+            if (matchRepo is not null)
+            {
+                repo.Id = matchRepo.Id;
+            }
+        }
+
+        foreach (var folder in incoming.Folders)
+        {
+            var matchFolder = existing.Folders.FirstOrDefault(f =>
+                f.Id.Equals(folder.Id, StringComparison.OrdinalIgnoreCase) ||
+                f.Name.Equals(folder.Name, StringComparison.OrdinalIgnoreCase));
+            if (matchFolder is not null)
+            {
+                folder.Id = matchFolder.Id;
+            }
+        }
+
+        foreach (var env in incoming.Environments)
+        {
+            var matchEnv = existing.Environments.FirstOrDefault(e =>
+                e.Id.Equals(env.Id, StringComparison.OrdinalIgnoreCase) ||
+                e.Name.Equals(env.Name, StringComparison.OrdinalIgnoreCase));
+            if (matchEnv is not null)
+            {
+                env.Id = matchEnv.Id;
+                foreach (var res in env.Resources)
+                {
+                    var matchRes = matchEnv.Resources.FirstOrDefault(r =>
+                        r.Id.Equals(res.Id, StringComparison.OrdinalIgnoreCase) ||
+                        r.Label.Equals(res.Label, StringComparison.OrdinalIgnoreCase));
+                    if (matchRes is not null)
+                    {
+                        res.Id = matchRes.Id;
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool AreProjectsEquivalent(ProjectRecord incoming, ProjectRecord existing)
+    {
+        var incomingCopy = JsonSerializer.Deserialize<ProjectRecord>(JsonSerializer.Serialize(incoming, JsonOptions), JsonOptions);
+        var existingCopy = JsonSerializer.Deserialize<ProjectRecord>(JsonSerializer.Serialize(existing, JsonOptions), JsonOptions);
+        if (incomingCopy is null || existingCopy is null) return false;
+
+        incomingCopy.Revision = existingCopy.Revision;
+
+        return JsonSerializer.Serialize(incomingCopy, JsonOptions) ==
+               JsonSerializer.Serialize(existingCopy, JsonOptions);
     }
 
     private static HashSet<string> GetTableNames(SqliteConnection conn)

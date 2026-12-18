@@ -30,6 +30,9 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     [ObservableProperty] private DependencyAnalysisReport? _dependencyReport;
     [ObservableProperty] private DependencyExecutionPlan? _executionPlan;
     [ObservableProperty] private string _dependencySearchQuery = string.Empty;
+
+    private CancellationTokenSource? _analysisCts;
+    private int _analysisVersion;
     [ObservableProperty] private string _statusHeadline = "Select a saved project or browse a folder to inspect.";
     [ObservableProperty] private StatusTone _headlineTone = StatusTone.Neutral;
 
@@ -120,6 +123,12 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void CancelAnalysis()
+    {
+        _analysisCts?.Cancel();
+    }
+
+    [RelayCommand]
     public async Task AnalyzeAllAsync()
     {
         if (string.IsNullOrWhiteSpace(TargetFolder) || !Directory.Exists(TargetFolder))
@@ -128,11 +137,19 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
             return;
         }
 
+        _analysisCts?.Cancel();
+        _analysisCts?.Dispose();
+        _analysisCts = new CancellationTokenSource();
+        var ct = _analysisCts.Token;
+        var version = Interlocked.Increment(ref _analysisVersion);
+
         IsAnalyzing = true;
         try
         {
-            var scan = await _scanner.ScanAllAsync(forceRefresh: false, offline: OfflineMode);
-            var analysis = await _analyzer.AnalyzeAsync(TargetFolder, scan.Tools);
+            var scan = await _scanner.ScanAllAsync(forceRefresh: false, offline: OfflineMode, ct);
+            var analysis = await _analyzer.AnalyzeAsync(TargetFolder, scan.Tools, ct);
+            if (version != _analysisVersion) return;
+
             AnalysisReport = analysis;
 
             RequirementChecks.Clear();
@@ -147,9 +164,11 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
                 Ready: analysis.Ready,
                 Summary: $"{analysis.Checks.Count(c => c.Status == RequirementStatus.Satisfied)}/{analysis.Checks.Count} requirements satisfied",
                 PayloadJson: JsonSerializer.Serialize(analysis),
-                ProjectId: SelectedSavedProject?.Id));
+                ProjectId: SelectedSavedProject?.Id), ct);
 
-            var depReport = await _depAnalyzer.AnalyzeAsync(TargetFolder, OfflineMode);
+            var depReport = await _depAnalyzer.AnalyzeAsync(TargetFolder, OfflineMode, ct);
+            if (version != _analysisVersion) return;
+
             DependencyReport = depReport;
 
             OutdatedDependencies.Clear();
@@ -178,6 +197,11 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
             OnPropertyChanged(nameof(HasDependencies));
             OnPropertyChanged(nameof(CanFixMismatches));
         }
+        catch (OperationCanceledException)
+        {
+            StatusHeadline = "Project analysis cancelled.";
+            HeadlineTone = StatusTone.Warning;
+        }
         catch (Exception ex)
         {
             _notifications.Notify("Project check failed", ex.Message, StatusTone.Danger);
@@ -203,6 +227,17 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     public async Task ExecuteDependencyActionAsync(DependencyExecutionAction? action)
     {
         if (action is null) return;
+        if (ExecutionPlan is not null &&
+            DateTimeOffset.TryParse(ExecutionPlan.ExpiresAt, out var expiresAt) &&
+            DateTimeOffset.UtcNow > expiresAt)
+        {
+            _notifications.Notify(
+                "Plan expired",
+                "This dependency remediation plan has expired. Re-analyze the project to generate a fresh plan.",
+                StatusTone.Warning);
+            return;
+        }
+
         if (!action.CanAutoExecute)
         {
             _notifications.Notify("Manual step required", action.ReasonUnavailable ?? "Review command manually.", StatusTone.Warning);
@@ -219,7 +254,9 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
 
         if (!approved) return;
 
-        var result = await _depExecution.ExecuteActionAsync(action, approved: true);
+        var result = ExecutionPlan is not null
+            ? await _depExecution.ExecuteActionAsync(ExecutionPlan, action, approved: true)
+            : await _depExecution.ExecuteActionAsync(action, approved: true);
         _notifications.Notify(
             result.Status == "succeeded" ? "Package updated" : "Package update failed",
             result.Logs.LastOrDefault() ?? result.Status,

@@ -303,6 +303,8 @@ public sealed record DependencyAnalysisReport(
 public sealed class DependencyExecutionAction
 {
     public required string ActionId { get; init; }
+    public string? PlanId { get; init; }
+    public string? PlanExpiresAt { get; init; }
     public required string RecommendationId { get; init; }
     public required string PackageName { get; init; }
     public Ecosystem Ecosystem { get; init; }
@@ -329,3 +331,10 @@ public sealed record DependencyExecutionPlan(
     string CreatedAt,
     string ExpiresAt,
     IReadOnlyList<DependencyExecutionAction> Actions);
+
+public sealed record SecurityAuditOutcome(
+    VulnerabilityAuditStatus Status,
+    string Summary,
+    IReadOnlyList<VulnerabilityFinding> Findings,
+    IReadOnlyList<string> Sources,
+    IReadOnlyList<string> Warnings);

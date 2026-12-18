@@ -66,6 +66,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private int _notificationCount;
 
+    [ObservableProperty]
+    private bool _isNotificationHistoryOpen;
+
     public string AppVersion => $"v{DevMasterInfo.Version}";
 
     public INotificationService Notifications => _notificationService;
@@ -179,6 +182,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void DismissNotification()
     {
         _notificationService.DismissBanner();
+    }
+
+    [RelayCommand]
+    private void ToggleNotificationHistory()
+    {
+        IsNotificationHistoryOpen = !IsNotificationHistoryOpen;
+    }
+
+    [RelayCommand]
+    private void ClearNotificationHistory()
+    {
+        _notificationService.ClearHistory();
+        SyncNotificationBanner();
     }
 
     private void OnNavigated(object? sender, NavigationPageKey pageKey)
