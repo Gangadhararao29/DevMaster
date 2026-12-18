@@ -1,0 +1,14 @@
+<ui:FluentWindow x:Class="DevMaster.Desktop.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="DevMaster"
+                 Width="1400"
+                 Height="900"
+                 MinWidth="1050"
+                 MinHeight="700"
+                 WindowStartupLocation="CenterScreen">
+    <Grid>
+        <TextBlock Text="DevMaster" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="24" />
+    </Grid>
+</ui:FluentWindow>

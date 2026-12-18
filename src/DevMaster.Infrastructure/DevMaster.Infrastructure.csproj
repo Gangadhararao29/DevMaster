@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>DevMaster.Infrastructure</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DevMaster.Core\DevMaster.Core.csproj" />
+    <ProjectReference Include="..\DevMaster.Application\DevMaster.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.*" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.*" />
+    <PackageReference Include="Serilog" Version="4.3.*" />
+    <PackageReference Include="Serilog.Extensions.Logging" Version="10.0.*" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DevMaster.Infrastructure.Tests" />
+  </ItemGroup>
+
+</Project>
