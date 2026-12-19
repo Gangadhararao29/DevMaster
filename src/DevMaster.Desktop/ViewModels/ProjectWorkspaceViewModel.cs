@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Windows.Documents;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DevMaster.Core.Enums;
@@ -42,6 +43,8 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
     private readonly INavigationService _navigation;
     private readonly INotificationService _notifications;
     private readonly WorkspaceSessionState _session;
+    private readonly SemaphoreSlim _loadLock = new(1, 1);
+    private bool _isLoadingProject;
 
     [ObservableProperty]
     private ProjectRecord? _project;
@@ -67,6 +70,9 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
     [ObservableProperty]
     private GlobalJsonRollForwardDiagnostic? _globalJsonDiagnostic;
 
+    [ObservableProperty]
+    private string _activeRightPanel = "Readme";
+
     public ObservableCollection<ProjectRecord> AllProjects { get; } = [];
     public ObservableCollection<RunnableTargetViewItem> RunnableTargets { get; } = [];
     public ObservableCollection<MarkdownOutlineItem> ReadmeOutline { get; } = [];
@@ -76,6 +82,13 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
     public bool IsProductionEnvironment => SelectedEnvironment?.IsProduction == true;
     public bool IsPreviewMode => ReadmeMode == "Preview";
     public bool IsRawMode => ReadmeMode is "Source" or "Raw";
+    public bool HasReadmeStatusMessage => !string.IsNullOrWhiteSpace(ReadmeStatusMessage);
+    public bool ShowReadmePreview => IsPreviewMode && !HasReadmeStatusMessage;
+    public bool ShowReadmeSource => IsRawMode && !HasReadmeStatusMessage;
+    public bool HasReadmeOutline => ReadmeOutline.Count > 0;
+    public bool IsReadmePanelActive => ActiveRightPanel == "Readme";
+    public bool IsEnvironmentsPanelActive => ActiveRightPanel == "Environments";
+    public FlowDocument? LatestRenderedDocument { get; private set; }
 
     public event EventHandler<MarkdownRenderOutput>? ReadmeRendered;
 
@@ -110,7 +123,18 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         {
             if (key == NavigationPageKey.ProjectWorkspace)
             {
-                await LoadActiveProjectAsync();
+                try
+                {
+                    await LoadActiveProjectAsync();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Store/provider disposed during shutdown or test teardown.
+                }
+                catch (Exception ex)
+                {
+                    _notifications.Notify("Workspace load failed", ex.Message, StatusTone.Danger);
+                }
             }
         };
     }
@@ -122,9 +146,9 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
 
     partial void OnSelectedRepositoryChanged(RepositoryRecord? value)
     {
-        if (value is not null)
+        _session.SelectedRepositoryId = value?.Id;
+        if (!_isLoadingProject)
         {
-            _session.SelectedRepositoryId = value.Id;
             _ = LoadRepositoryReadmeAsync();
         }
     }
@@ -140,75 +164,102 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsPreviewMode));
         OnPropertyChanged(nameof(IsRawMode));
+        OnPropertyChanged(nameof(ShowReadmePreview));
+        OnPropertyChanged(nameof(ShowReadmeSource));
+    }
+
+    partial void OnReadmeStatusMessageChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasReadmeStatusMessage));
+        OnPropertyChanged(nameof(ShowReadmePreview));
+        OnPropertyChanged(nameof(ShowReadmeSource));
+    }
+
+    partial void OnActiveRightPanelChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsReadmePanelActive));
+        OnPropertyChanged(nameof(IsEnvironmentsPanelActive));
     }
 
     [RelayCommand]
     public async Task LoadActiveProjectAsync()
     {
-        var projects = await _store.ListProjectsAsync();
-        AllProjects.Clear();
-        foreach (var p in projects)
-        {
-            AllProjects.Add(p);
-        }
-
-        ProjectRecord? target = null;
-        if (!string.IsNullOrWhiteSpace(_session.SelectedProjectId))
-        {
-            target = projects.FirstOrDefault(p => p.Id == _session.SelectedProjectId);
-        }
-        target ??= projects.FirstOrDefault();
-
-        if (target is null)
-        {
-            Project = null;
-            SelectedRepository = null;
-            SelectedEnvironment = null;
-            RunnableTargets.Clear();
-            ReadmeOutline.Clear();
-            GroupedResources.Clear();
-            return;
-        }
-
-        _session.SelectedProjectId = target.Id;
-        Project = target;
-
-        SelectedRepository = (!string.IsNullOrWhiteSpace(_session.SelectedRepositoryId)
-                ? target.Repositories.FirstOrDefault(r => r.Id == _session.SelectedRepositoryId)
-                : null)
-            ?? target.Repositories.FirstOrDefault();
-
-        SelectedEnvironment = (!string.IsNullOrWhiteSpace(_session.SelectedEnvironmentId)
-                ? target.Environments.FirstOrDefault(e => e.Id == _session.SelectedEnvironmentId)
-                : null)
-            ?? target.Environments.OrderBy(e => e.Order).FirstOrDefault();
-
-        GlobalJsonDiagnostic = await _toolDetector.CheckGlobalJsonAsync(target.RootPath);
-
+        await _loadLock.WaitAsync();
+        _isLoadingProject = true;
         try
         {
-            var runnables = await _discovery.DiscoverRunnableProjectsAsync(target.RootPath);
-            RunnableTargets.Clear();
-            foreach (var r in runnables.Where(r => r.CanRun))
+            var projects = await _store.ListProjectsAsync();
+            AllProjects.Clear();
+            foreach (var p in projects)
             {
-                RunnableTargets.Add(new RunnableTargetViewItem(r));
+                AllProjects.Add(p);
             }
-        }
-        catch
-        {
-            RunnableTargets.Clear();
-        }
 
-        RebuildResourceGroups();
-        await LoadRepositoryReadmeAsync();
+            ProjectRecord? target = null;
+            if (!string.IsNullOrWhiteSpace(_session.SelectedProjectId))
+            {
+                target = projects.FirstOrDefault(p => p.Id == _session.SelectedProjectId);
+            }
+            target ??= projects.FirstOrDefault();
+
+            if (target is null)
+            {
+                Project = null;
+                SelectedRepository = null;
+                SelectedEnvironment = null;
+                RunnableTargets.Clear();
+                ReadmeOutline.Clear();
+                OnPropertyChanged(nameof(HasReadmeOutline));
+                GroupedResources.Clear();
+                LatestRenderedDocument = null;
+                return;
+            }
+
+            _session.SelectedProjectId = target.Id;
+            Project = target;
+
+            SelectedRepository = (!string.IsNullOrWhiteSpace(_session.SelectedRepositoryId)
+                    ? target.Repositories.FirstOrDefault(r => r.Id == _session.SelectedRepositoryId)
+                    : null)
+                ?? target.Repositories.FirstOrDefault();
+
+            SelectedEnvironment = (!string.IsNullOrWhiteSpace(_session.SelectedEnvironmentId)
+                    ? target.Environments.FirstOrDefault(e => e.Id == _session.SelectedEnvironmentId)
+                    : null)
+                ?? target.Environments.OrderBy(e => e.Order).FirstOrDefault();
+
+            GlobalJsonDiagnostic = await _toolDetector.CheckGlobalJsonAsync(target.RootPath);
+
+            try
+            {
+                var runnables = await _discovery.DiscoverRunnableProjectsAsync(target.RootPath);
+                RunnableTargets.Clear();
+                foreach (var r in runnables.Where(r => r.CanRun))
+                {
+                    RunnableTargets.Add(new RunnableTargetViewItem(r));
+                }
+            }
+            catch
+            {
+                RunnableTargets.Clear();
+            }
+
+            RebuildResourceGroups();
+            await LoadRepositoryReadmeAsync();
+        }
+        finally
+        {
+            _isLoadingProject = false;
+            _loadLock.Release();
+        }
     }
 
     [RelayCommand]
-    public void SwitchProject(ProjectRecord? selected)
+    public async Task SwitchProjectAsync(ProjectRecord? selected)
     {
         if (selected is null || selected.Id == Project?.Id) return;
         _session.SelectedProjectId = selected.Id;
-        _ = LoadActiveProjectAsync();
+        await LoadActiveProjectAsync();
     }
 
     [RelayCommand]
@@ -224,13 +275,23 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
     public void SetReadmeMode(string mode) => ReadmeMode = mode;
 
     [RelayCommand]
+    public void SetRightPanel(string panel) =>
+        ActiveRightPanel = string.Equals(panel, "Environments", StringComparison.OrdinalIgnoreCase)
+            ? "Environments"
+            : "Readme";
+
+    [RelayCommand]
     public async Task LoadRepositoryReadmeAsync()
     {
         if (Project is null || SelectedRepository is null)
         {
+            ReadmeHeaderText = "Repository README";
             ReadmeContent = string.Empty;
             ReadmeStatusMessage = "Select a repository to inspect its README documentation.";
             ReadmeOutline.Clear();
+            OnPropertyChanged(nameof(HasReadmeOutline));
+            LatestRenderedDocument = null;
+            ReadmeRendered?.Invoke(this, new MarkdownRenderOutput(new FlowDocument(), []));
             return;
         }
 
@@ -241,6 +302,9 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
             ReadmeContent = string.Empty;
             ReadmeStatusMessage = result.Message ?? "No README found.";
             ReadmeOutline.Clear();
+            OnPropertyChanged(nameof(HasReadmeOutline));
+            LatestRenderedDocument = null;
+            ReadmeRendered?.Invoke(this, new MarkdownRenderOutput(new FlowDocument(), []));
             return;
         }
 
@@ -261,10 +325,13 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
             {
                 ReadmeOutline.Add(item);
             }
+            OnPropertyChanged(nameof(HasReadmeOutline));
+            LatestRenderedDocument = rendered.Document;
             ReadmeRendered?.Invoke(this, rendered);
         }
         catch (Exception ex)
         {
+            LatestRenderedDocument = null;
             ReadmeStatusMessage = $"Markdown render fallback ({ex.Message})";
         }
     }

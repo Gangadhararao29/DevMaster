@@ -79,6 +79,14 @@ public sealed class ShellFoundationTests
             Assert.Equal("Dark", reloaded.Theme);
             Assert.Equal(1280, reloaded.WindowWidth);
             Assert.Equal(820, reloaded.WindowHeight);
+
+            await vm.SaveShellStateAsync(1320, 860, 140, 110, true);
+            var reloadedMax = await settingsService.LoadAsync();
+            Assert.True(reloadedMax.IsMaximized);
+            Assert.Equal(1320, reloadedMax.WindowWidth);
+            Assert.Equal(860, reloadedMax.WindowHeight);
+            Assert.Equal(140, reloadedMax.WindowLeft);
+            Assert.Equal(110, reloadedMax.WindowTop);
         }
         finally
         {

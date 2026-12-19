@@ -65,6 +65,8 @@ public sealed class DiagnosticsService : IDiagnosticsService
         sb.AppendLine($"- **OS**: {d.OsDescription}");
         sb.AppendLine($"- **Data Directory**: `{d.DataDirectory}`");
         sb.AppendLine($"- **SQLite Database**: `{d.DatabasePath}`");
+        sb.AppendLine($"- **Backups Directory**: `{d.BackupsDirectory}`");
+        sb.AppendLine($"- **Logs Directory**: `{d.LogsDirectory}`");
         sb.AppendLine($"- **Projects**: {d.ProjectCount}");
         sb.AppendLine($"- **Scan History Entries**: {d.ScanHistoryCount}");
         sb.AppendLine($"- **Install History Entries**: {d.InstallHistoryCount}");

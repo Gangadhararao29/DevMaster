@@ -111,6 +111,14 @@ public sealed record PathDiagnosticFinding(
     string ToolId,
     string Message);
 
+public sealed record HealthDiagnosticDetail(
+    string IssueType,
+    string Location,
+    string? AffectedTool,
+    string Explanation,
+    string RecommendedAction,
+    string? ToolId = null);
+
 public sealed record HealthCheckItem(
     string Id,
     string Category,
@@ -118,7 +126,8 @@ public sealed record HealthCheckItem(
     HealthState Status,
     string Summary,
     string? Details = null,
-    string? ToolId = null);
+    string? ToolId = null,
+    IReadOnlyList<HealthDiagnosticDetail>? DiagnosticDetails = null);
 
 public sealed record EnvironmentHealthReport(
     string CheckedAt,

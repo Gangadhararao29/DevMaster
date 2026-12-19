@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using DevMaster.Core.Interfaces;
 using DevMaster.Core.Models;
 using DevMaster.Core.Validation;
+using DevMaster.Infrastructure.WinGet;
 
 namespace DevMaster.Infrastructure.Detection;
 
@@ -107,13 +108,109 @@ public sealed partial class ToolScanner : IToolScanner
     private static Task<DetectionResult> DetectSingleToolAsync(
         ToolDefinition def,
         string? overridePath,
-        CancellationToken ct) =>
-        def.DetectorKind switch
+        CancellationToken ct)
+    {
+        if (def.Id.Equals("winget", StringComparison.OrdinalIgnoreCase))
+        {
+            return DetectWinGetAsync(def, overridePath, ct);
+        }
+
+        if (def.Id.Equals("vs", StringComparison.OrdinalIgnoreCase))
+        {
+            return DetectVisualStudioAsync(def, overridePath, ct);
+        }
+
+        return def.DetectorKind switch
         {
             DetectorKind.DotNet => DetectDotNetAsync(def, overridePath, ct),
             DetectorKind.NodeJs => DetectNodeAsync(def, overridePath, ct),
             _ => DetectGenericAsync(def, overridePath, ct)
         };
+    }
+
+    private static async Task<DetectionResult> DetectWinGetAsync(
+        ToolDefinition def,
+        string? overridePath,
+        CancellationToken ct)
+    {
+        var info = await WinGetLocator.InspectAsync(overridePath, ct).ConfigureAwait(false);
+        var warnings = new List<string>();
+        var versions = new List<DetectedVersion>();
+        var installPaths = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(info.ExecutablePath))
+        {
+            installPaths.Add(info.ExecutablePath);
+        }
+
+        if (info.State == WinGetState.Working && !string.IsNullOrWhiteSpace(info.ExecutablePath))
+        {
+            var ver = info.Version ?? "unknown";
+            versions.Add(new DetectedVersion(
+                Version: ver,
+                Path: info.ExecutablePath,
+                IsActive: true,
+                Kind: DetectedVersionKind.Cli,
+                Source: "WinGetLocator",
+                InstallSource: info.AppInstallerPackageInfo is not null ? "Microsoft.DesktopAppInstaller" : PathResolver.InferInstallSource(info.ExecutablePath),
+                Architecture: RuntimeInformation.OSArchitecture.ToString()));
+
+            var onPath = PathResolver.GetProcessPathEntries()
+                .Any(p => info.ExecutablePath.StartsWith(p.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+
+            return new DetectionResult(
+                ToolId: def.Id,
+                DisplayName: def.DisplayName,
+                Status: DetectionStatus.Installed,
+                Versions: versions,
+                ActiveVersion: ver,
+                ActivePath: info.ExecutablePath,
+                DetectionMethod: info.HasWinGetClientModule ? "WinGetLocator + Microsoft.WinGet.Client" : "WinGetLocator",
+                Warnings: warnings,
+                InstallPaths: installPaths,
+                InstallSource: info.AppInstallerPackageInfo is not null ? "App Installer" : PathResolver.InferInstallSource(info.ExecutablePath),
+                Architecture: RuntimeInformation.OSArchitecture.ToString(),
+                RuntimeHealth: RuntimeHealthState.Healthy,
+                PathResolution: new PathResolutionSummary(onPath, info.ExecutablePath, []),
+                Category: def.Category,
+                OverridePath: overridePath);
+        }
+
+        if (info.State is WinGetState.Inaccessible or WinGetState.Broken)
+        {
+            warnings.Add(info.Summary);
+            return new DetectionResult(
+                ToolId: def.Id,
+                DisplayName: def.DisplayName,
+                Status: DetectionStatus.Unhealthy,
+                Versions: versions,
+                ActiveVersion: null,
+                ActivePath: info.ExecutablePath,
+                DetectionMethod: "WinGetLocator",
+                Warnings: warnings,
+                InstallPaths: installPaths,
+                Architecture: RuntimeInformation.OSArchitecture.ToString(),
+                RuntimeHealth: RuntimeHealthState.Unhealthy,
+                PathResolution: new PathResolutionSummary(false, info.ExecutablePath, []),
+                Category: def.Category,
+                OverridePath: overridePath);
+        }
+
+        warnings.Add(info.Summary);
+        return new DetectionResult(
+            ToolId: def.Id,
+            DisplayName: def.DisplayName,
+            Status: DetectionStatus.Missing,
+            Versions: [],
+            ActiveVersion: null,
+            ActivePath: null,
+            DetectionMethod: "WinGetLocator",
+            Warnings: warnings,
+            InstallPaths: [],
+            RuntimeHealth: RuntimeHealthState.Unknown,
+            Category: def.Category,
+            OverridePath: overridePath);
+    }
 
     private static async Task<DetectionResult> DetectDotNetAsync(ToolDefinition def, string? overridePath, CancellationToken ct)
     {
@@ -349,6 +446,144 @@ public sealed partial class ToolScanner : IToolScanner
             Architecture: RuntimeInformation.OSArchitecture.ToString(),
             RuntimeHealth: runtimeHealth,
             PathResolution: new PathResolutionSummary(executables.Any(e => e.Source is "path" or "override"), primary.FilePath, executables.Skip(1).Select(e => e.FilePath).ToList()),
+            Category: def.Category,
+            OverridePath: overridePath);
+    }
+
+    private static async Task<DetectionResult> DetectVisualStudioAsync(
+        ToolDefinition def,
+        string? overridePath,
+        CancellationToken ct)
+    {
+        string? devenvPath = null;
+        string detectionMethod = "vswhere";
+
+        if (!string.IsNullOrWhiteSpace(overridePath))
+        {
+            if (File.Exists(overridePath))
+            {
+                devenvPath = overridePath;
+                detectionMethod = "UserOverride";
+            }
+            else
+            {
+                return MissingResult(def, overridePath, []);
+            }
+        }
+
+        if (devenvPath is null)
+        {
+            var vswhere = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                "Microsoft Visual Studio",
+                "Installer",
+                "vswhere.exe");
+
+            if (File.Exists(vswhere))
+            {
+                var probe = await RunProbeAsync(vswhere, ["-latest", "-products", "*", "-property", "productPath"], ct)
+                    .ConfigureAwait(false);
+                if (probe.Succeeded)
+                {
+                    var candidate = probe.Stdout
+                        .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                        .Select(l => l.Trim())
+                        .FirstOrDefault(File.Exists);
+                    if (!string.IsNullOrWhiteSpace(candidate))
+                    {
+                        devenvPath = candidate;
+                        detectionMethod = "vswhere";
+                    }
+                }
+            }
+        }
+
+        if (devenvPath is null)
+        {
+            var (executables, stubs) = PathResolver.FindExecutables(def, overridePath);
+            if (executables.Count > 0)
+            {
+                devenvPath = executables[0].FilePath;
+                detectionMethod = "PathAndLocationProbe";
+            }
+            else
+            {
+                string[] years = ["2022", "2026", "2019", "18", "17"];
+                string[] editions = ["Enterprise", "Professional", "Community", "Preview", "BuildTools"];
+                string[] roots =
+                [
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+                ];
+
+                foreach (var root in roots.Where(r => !string.IsNullOrWhiteSpace(r)))
+                {
+                    foreach (var year in years)
+                    {
+                        foreach (var edition in editions)
+                        {
+                            var candidate = Path.Combine(root, "Microsoft Visual Studio", year, edition, "Common7", "IDE", "devenv.exe");
+                            if (File.Exists(candidate))
+                            {
+                                devenvPath = candidate;
+                                detectionMethod = "DiskProbe";
+                                break;
+                            }
+                        }
+                        if (devenvPath is not null) break;
+                    }
+                    if (devenvPath is not null) break;
+                }
+
+                if (devenvPath is null)
+                {
+                    return MissingResult(def, overridePath, stubs);
+                }
+            }
+        }
+
+        string? version = null;
+        try
+        {
+            var fvi = FileVersionInfo.GetVersionInfo(devenvPath);
+            version = SemverMatcher.ExtractFirstVersion(fvi.ProductVersion)
+                ?? SemverMatcher.ExtractFirstVersion(fvi.FileVersion);
+        }
+        catch
+        {
+            // Version extraction is best-effort
+        }
+
+        var versions = new List<DetectedVersion>();
+        if (!string.IsNullOrWhiteSpace(version))
+        {
+            versions.Add(new DetectedVersion(
+                Version: version,
+                Path: devenvPath,
+                IsActive: true,
+                Kind: DetectedVersionKind.Cli,
+                Source: detectionMethod,
+                InstallSource: "Visual Studio Installer",
+                Architecture: RuntimeInformation.OSArchitecture.ToString()));
+        }
+
+        var onPath = PathResolver.GetProcessPathEntries()
+            .Any(p => devenvPath.StartsWith(p.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+
+        return new DetectionResult(
+            ToolId: def.Id,
+            DisplayName: def.DisplayName,
+            Status: DetectionStatus.Installed,
+            Versions: versions,
+            ActiveVersion: version ?? "Installed",
+            ActivePath: devenvPath,
+            DetectionMethod: detectionMethod,
+            Warnings: [],
+            InstallPaths: [devenvPath],
+            InstallSource: "Visual Studio Installer",
+            Architecture: RuntimeInformation.OSArchitecture.ToString(),
+            RuntimeHealth: RuntimeHealthState.Healthy,
+            PathResolution: new PathResolutionSummary(onPath, devenvPath, []),
             Category: def.Category,
             OverridePath: overridePath);
     }

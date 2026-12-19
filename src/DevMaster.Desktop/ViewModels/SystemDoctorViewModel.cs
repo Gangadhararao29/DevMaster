@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -41,6 +42,9 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private string _selectedCategory = "All";
     [ObservableProperty] private string _lastScannedText = "Not scanned yet";
+    [ObservableProperty] private bool _isCachedScan;
+    [ObservableProperty] private string _scanStatusBadgeText = "Not scanned";
+    [ObservableProperty] private StatusTone _scanStatusBadgeTone = StatusTone.Neutral;
     [ObservableProperty] private string _overallHealthText = "Unknown";
     [ObservableProperty] private StatusTone _overallHealthTone = StatusTone.Neutral;
     [ObservableProperty] private int _installedCount;
@@ -87,6 +91,32 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void OpenSetupForToolId(string? toolId)
+    {
+        if (string.IsNullOrWhiteSpace(toolId)) return;
+        _session.SetupTargetToolId = toolId;
+        _navigation.Navigate(NavigationPageKey.SetupAssistant);
+    }
+
+    [RelayCommand]
+    public void OpenEnvironmentVariables()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "rundll32.exe",
+                Arguments = "sysdm.cpl,EditEnvironmentVariables",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("Could not open Environment Variables", ex.Message, StatusTone.Warning);
+        }
+    }
+
+    [RelayCommand]
     public void OpenToolOverridesSettings() => _navigation.Navigate(NavigationPageKey.Settings);
 
     [RelayCommand]
@@ -105,9 +135,13 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
         {
             var bundle = await _scanner.ScanAllAsync(forceRefresh, OfflineMode, ct);
             if (version != _scanVersion) return;
+            IsCachedScan = bundle.FromCache;
+            var localTime = DateTimeOffset.Parse(bundle.ScannedAt).LocalDateTime;
             LastScannedText = bundle.FromCache
-                ? $"Cached ({DateTimeOffset.Parse(bundle.ScannedAt).LocalDateTime:HH:mm:ss})"
-                : $"Scanned ({DateTimeOffset.Parse(bundle.ScannedAt).LocalDateTime:HH:mm:ss})";
+                ? $"Cached • {localTime:HH:mm:ss}"
+                : $"Fresh scan • {localTime:HH:mm:ss}";
+            ScanStatusBadgeText = bundle.FromCache ? "Cached" : "Fresh";
+            ScanStatusBadgeTone = bundle.FromCache ? StatusTone.Info : StatusTone.Success;
 
             OverallHealthText = bundle.Health.OverallStatus.ToString();
             OverallHealthTone = bundle.Health.OverallStatus switch

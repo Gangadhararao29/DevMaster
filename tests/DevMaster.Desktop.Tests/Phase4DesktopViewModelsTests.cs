@@ -103,6 +103,107 @@ public sealed class Phase4DesktopViewModelsTests : IDisposable
         Assert.False(settingsVm.IsDarkTheme);
     }
 
+    [Fact]
+    public async Task SettingsViewModel_ImportsWorkspaceRootSubfoldersAsSeparateProjects()
+    {
+        var root = Path.Combine(_tempDir, "workspace-root");
+        var projA = Path.Combine(root, "alpha-api");
+        var projB = Path.Combine(root, "beta-web");
+        var hidden = Path.Combine(root, ".git");
+        Directory.CreateDirectory(projA);
+        Directory.CreateDirectory(projB);
+        Directory.CreateDirectory(hidden);
+
+        var settingsVm = _provider.GetRequiredService<SettingsViewModel>();
+        var settingsSvc = _provider.GetRequiredService<IDesktopSettingsService>();
+        var store = _provider.GetRequiredService<IDevMasterStore>();
+
+        settingsVm.WorkspaceRootPath = root;
+        await settingsVm.ImportWorkspaceRootCommand.ExecuteAsync(null);
+
+        var projects = await store.ListProjectsAsync();
+        Assert.Equal(2, projects.Count);
+        Assert.Contains(projects, p => p.Name == "alpha-api" && p.RootPath == projA);
+        Assert.Contains(projects, p => p.Name == "beta-web" && p.RootPath == projB);
+
+        var savedSettings = await settingsSvc.LoadAsync();
+        Assert.Equal(root, savedSettings.WorkspaceRootPath);
+
+        // Re-running import skips already imported folders
+        await settingsVm.ImportWorkspaceRootCommand.ExecuteAsync(null);
+        var projectsAfterSecondRun = await store.ListProjectsAsync();
+        Assert.Equal(2, projectsAfterSecondRun.Count);
+    }
+
+    [Fact]
+    public void WorkspacePathDisplayConverter_FormatsPathsRelativeToRoot()
+    {
+        Assert.Equal(
+            "{{root}}/my-app",
+            DevMaster.Desktop.Converters.WorkspacePathDisplayConverter.FormatPath(@"D:\Code\my-app", @"D:\Code"));
+        Assert.Equal(
+            "{{root}}",
+            DevMaster.Desktop.Converters.WorkspacePathDisplayConverter.FormatPath(@"D:\Code", @"D:\Code\"));
+        Assert.Equal(
+            @"E:\Other\my-app",
+            DevMaster.Desktop.Converters.WorkspacePathDisplayConverter.FormatPath(@"E:\Other\my-app", @"D:\Code"));
+    }
+
+    [Fact]
+    public async Task WorkspacesViewModel_HidesSampleProjectOptionOnceProjectsExist()
+    {
+        var workspacesVm = _provider.GetRequiredService<WorkspacesViewModel>();
+        await workspacesVm.LoadProjectsCommand.ExecuteAsync(null);
+        Assert.True(workspacesVm.ShowSampleProjectOption);
+
+        await workspacesVm.LoadSampleProjectCommand.ExecuteAsync(null);
+        await workspacesVm.LoadProjectsCommand.ExecuteAsync(null);
+        Assert.False(workspacesVm.ShowSampleProjectOption);
+    }
+
+    [Fact]
+    public async Task ProjectWorkspaceViewModel_TogglesRightPanelAndClearsMissingReadme()
+    {
+        var workspacesVm = _provider.GetRequiredService<WorkspacesViewModel>();
+        var workspaceVm = _provider.GetRequiredService<ProjectWorkspaceViewModel>();
+        var store = _provider.GetRequiredService<IDevMasterStore>();
+
+        await workspacesVm.LoadSampleProjectCommand.ExecuteAsync(null);
+        await workspaceVm.LoadActiveProjectCommand.ExecuteAsync(null);
+
+        Assert.True(workspaceVm.IsReadmePanelActive);
+        Assert.False(workspaceVm.IsEnvironmentsPanelActive);
+
+        workspaceVm.SetRightPanelCommand.Execute("Environments");
+        Assert.False(workspaceVm.IsReadmePanelActive);
+        Assert.True(workspaceVm.IsEnvironmentsPanelActive);
+
+        // Create a project with a repo that has no README and verify preview state clears
+        var emptyRepoDir = Path.Combine(_tempDir, "empty-repo");
+        Directory.CreateDirectory(emptyRepoDir);
+        var noReadmeProject = await store.CreateProjectAsync(new DevMaster.Core.Models.ProjectRecord
+        {
+            Id = "no-readme-proj",
+            Name = "No Readme",
+            RootPath = emptyRepoDir,
+            Repositories =
+            [
+                new DevMaster.Core.Models.RepositoryRecord
+                {
+                    Id = "repo-1",
+                    Name = "empty-repo",
+                    LocalPath = emptyRepoDir,
+                    Ide = "vsCode"
+                }
+            ]
+        });
+
+        await workspaceVm.SwitchProjectCommand.ExecuteAsync(noReadmeProject);
+        Assert.True(workspaceVm.HasReadmeStatusMessage);
+        Assert.False(workspaceVm.ShowReadmePreview);
+        Assert.Null(workspaceVm.LatestRenderedDocument);
+    }
+
     public void Dispose()
     {
         _provider.Dispose();

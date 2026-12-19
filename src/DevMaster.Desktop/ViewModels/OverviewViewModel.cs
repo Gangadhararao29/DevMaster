@@ -11,6 +11,7 @@ namespace DevMaster.Desktop.ViewModels;
 public sealed partial class OverviewViewModel : ObservableObject
 {
     private readonly IDevMasterStore _store;
+    private readonly IDesktopSettingsService _desktopSettings;
     private readonly IToolScanner _scanner;
     private readonly IRunManager _runManager;
     private readonly IDialogService _dialogService;
@@ -27,6 +28,8 @@ public sealed partial class OverviewViewModel : ObservableObject
     [ObservableProperty] private string _attentionRequiredValue = "0";
     [ObservableProperty] private string _activeProjectsValue = "0";
     [ObservableProperty] private string _runningProcessesValue = "0";
+    [ObservableProperty] private string? _workspaceRootPath;
+    [ObservableProperty] private bool _showSampleProjectOption = true;
 
     public ObservableCollection<ProjectRecord> RecentProjects { get; } = [];
     public ObservableCollection<RunSnapshot> ActiveRuns { get; } = [];
@@ -38,6 +41,7 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     public OverviewViewModel(
         IDevMasterStore store,
+        IDesktopSettingsService desktopSettings,
         IToolScanner scanner,
         IRunManager runManager,
         IDialogService dialogService,
@@ -47,6 +51,7 @@ public sealed partial class OverviewViewModel : ObservableObject
         WorkspaceSessionState session)
     {
         _store = store;
+        _desktopSettings = desktopSettings;
         _scanner = scanner;
         _runManager = runManager;
         _dialogService = dialogService;
@@ -80,8 +85,12 @@ public sealed partial class OverviewViewModel : ObservableObject
     [RelayCommand]
     public async Task LoadDashboardAsync()
     {
+        var settings = await _desktopSettings.LoadAsync();
+        WorkspaceRootPath = settings.WorkspaceRootPath;
+
         var projects = await _store.ListProjectsAsync();
         ActiveProjectsValue = projects.Count.ToString();
+        ShowSampleProjectOption = projects.Count == 0;
 
         RecentProjects.Clear();
         foreach (var p in projects

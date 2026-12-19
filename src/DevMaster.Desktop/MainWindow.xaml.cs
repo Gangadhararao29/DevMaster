@@ -1,7 +1,10 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using DevMaster.Core.Common;
 using DevMaster.Core.Enums;
 using DevMaster.Core.Interfaces;
@@ -21,6 +24,8 @@ public partial class MainWindow : FluentWindow
     private bool _forceExit;
     private bool _isSavingBeforeClose;
     private bool _shellStateSaved;
+    private bool _wasMaximizedBeforeMinimize;
+    private HwndSource? _hwndSource;
 
     public MainWindow(
         MainWindowViewModel viewModel,
@@ -42,6 +47,95 @@ public partial class MainWindow : FluentWindow
 
         UpdateNavColumnWidth();
         SyncNavigationChecked(_navigationService.CurrentPage);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _hwndSource = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+        _hwndSource?.AddHook(WndProc);
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState == WindowState.Maximized)
+        {
+            _wasMaximizedBeforeMinimize = true;
+        }
+        else if (WindowState == WindowState.Normal)
+        {
+            _wasMaximizedBeforeMinimize = false;
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _hwndSource?.RemoveHook(WndProc);
+        _hwndSource = null;
+        base.OnClosed(e);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int wmNcHitTest = 0x0084;
+        const int htCaption = 2;
+
+        if (msg == wmNcHitTest && TitleBarRegion.IsVisible)
+        {
+            var screenX = (short)(lParam.ToInt64() & 0xFFFF);
+            var screenY = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
+            var clientPoint = PointFromScreen(new Point(screenX, screenY));
+
+            if (IsInDraggableTitleBarArea(clientPoint))
+            {
+                handled = true;
+                return new IntPtr(htCaption);
+            }
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private bool IsInDraggableTitleBarArea(Point windowPoint)
+    {
+        // Preserve top resize border when window is not maximized.
+        if (WindowState == WindowState.Normal && windowPoint.Y < 5)
+        {
+            return false;
+        }
+
+        var topLeft = TitleBarRegion.TranslatePoint(new Point(0, 0), this);
+        var titleBounds = new Rect(topLeft, new Size(TitleBarRegion.ActualWidth, TitleBarRegion.ActualHeight));
+        if (!titleBounds.Contains(windowPoint))
+        {
+            return false;
+        }
+
+        // Let the WPF-UI TitleBar control handle its own min/max/close buttons and Snap Layouts.
+        var titleBarLeft = WindowTitleBar.TranslatePoint(new Point(0, 0), this);
+        var titleBarBounds = new Rect(titleBarLeft, new Size(WindowTitleBar.ActualWidth, WindowTitleBar.ActualHeight));
+        if (titleBarBounds.Contains(windowPoint))
+        {
+            return false;
+        }
+
+        // Do not capture clicks on interactive controls inside the custom title bar.
+        var hit = InputHitTest(windowPoint) as DependencyObject;
+        return !IsInteractiveChromeElement(hit);
+    }
+
+    private static bool IsInteractiveChromeElement(DependencyObject? element)
+    {
+        while (element is not null)
+        {
+            if (element is ButtonBase or TextBoxBase or ComboBox or System.Windows.Controls.MenuItem)
+            {
+                return true;
+            }
+            element = VisualTreeHelper.GetParent(element);
+        }
+        return false;
     }
 
     public void RestoreBoundsFromSettings(DesktopSettings settings)
@@ -99,7 +193,7 @@ public partial class MainWindow : FluentWindow
 
     private void UpdateNavColumnWidth()
     {
-        NavColumn.Width = _viewModel.IsNavigationCollapsed ? new GridLength(0) : new GridLength(216);
+        NavColumn.Width = _viewModel.IsNavigationCollapsed ? new GridLength(60) : new GridLength(216);
     }
 
     private void SyncNavigationChecked(NavigationPageKey key)
@@ -180,8 +274,11 @@ public partial class MainWindow : FluentWindow
         }
 
         _isSavingBeforeClose = true;
-        var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-        var isMaximized = WindowState == WindowState.Maximized;
+        var isMaximized = WindowState == WindowState.Maximized
+            || (WindowState == WindowState.Minimized && _wasMaximizedBeforeMinimize);
+        var bounds = WindowState == WindowState.Normal
+            ? new Rect(Left, Top, Width, Height)
+            : (RestoreBounds != Rect.Empty ? RestoreBounds : new Rect(Left, Top, Width, Height));
         _ = CompleteAsyncShutdownAsync(bounds, isMaximized);
     }
 

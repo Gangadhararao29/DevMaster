@@ -11,6 +11,7 @@ namespace DevMaster.Desktop.ViewModels;
 public sealed partial class WorkspacesViewModel : ObservableObject
 {
     private readonly IDevMasterStore _store;
+    private readonly IDesktopSettingsService _desktopSettings;
     private readonly ISampleProjectService _sampleService;
     private readonly IProjectDiscoveryService _discoveryService;
     private readonly IDialogService _dialogService;
@@ -38,12 +39,20 @@ public sealed partial class WorkspacesViewModel : ObservableObject
     [ObservableProperty]
     private ProjectRecord? _selectedProject;
 
+    [ObservableProperty]
+    private string? _workspaceRootPath;
+
     public ObservableCollection<ProjectRecord> FilteredProjects { get; } = [];
 
     public bool HasNoProjects => !IsLoading && FilteredProjects.Count == 0;
 
+    public bool ShowSampleProjectOption => _allProjects.Count == 0;
+
+    public bool HasActiveFilter => FavouritesOnly || !string.IsNullOrWhiteSpace(SearchQuery);
+
     public WorkspacesViewModel(
         IDevMasterStore store,
+        IDesktopSettingsService desktopSettings,
         ISampleProjectService sampleService,
         IProjectDiscoveryService discoveryService,
         IDialogService dialogService,
@@ -52,6 +61,7 @@ public sealed partial class WorkspacesViewModel : ObservableObject
         WorkspaceSessionState session)
     {
         _store = store;
+        _desktopSettings = desktopSettings;
         _sampleService = sampleService;
         _discoveryService = discoveryService;
         _dialogService = dialogService;
@@ -69,9 +79,26 @@ public sealed partial class WorkspacesViewModel : ObservableObject
         };
     }
 
-    partial void OnSearchQueryChanged(string value) => ApplyFilter();
-    partial void OnFavouritesOnlyChanged(bool value) => ApplyFilter();
+    partial void OnSearchQueryChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasActiveFilter));
+        ApplyFilter();
+    }
+
+    partial void OnFavouritesOnlyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HasActiveFilter));
+        ApplyFilter();
+    }
+
     partial void OnSortByChanged(string value) => ApplyFilter();
+
+    [RelayCommand]
+    private void ClearFilters()
+    {
+        SearchQuery = string.Empty;
+        FavouritesOnly = false;
+    }
 
     [RelayCommand]
     public async Task LoadProjectsAsync()
@@ -80,6 +107,8 @@ public sealed partial class WorkspacesViewModel : ObservableObject
         ErrorMessage = null;
         try
         {
+            var settings = await _desktopSettings.LoadAsync();
+            WorkspaceRootPath = settings.WorkspaceRootPath;
             var items = await _store.ListProjectsAsync();
             _allProjects = items.ToList();
             ApplyFilter();
@@ -93,6 +122,7 @@ public sealed partial class WorkspacesViewModel : ObservableObject
         {
             IsLoading = false;
             OnPropertyChanged(nameof(HasNoProjects));
+            OnPropertyChanged(nameof(ShowSampleProjectOption));
         }
     }
 

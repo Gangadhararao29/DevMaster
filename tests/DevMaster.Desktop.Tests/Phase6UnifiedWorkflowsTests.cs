@@ -56,6 +56,26 @@ public sealed class Phase6UnifiedWorkflowsTests : IDisposable
         Assert.Equal("Orders Portal (Sample)", mainVm.CurrentProjectLabel);
     }
 
+    [Fact]
+    public async Task SettingsAndWorkspacesViewModels_DiagnosticsAndFiltersWork()
+    {
+        var settingsVm = _provider.GetRequiredService<SettingsViewModel>();
+        await settingsVm.RefreshDiagnosticsCommand.ExecuteAsync(null);
+        Assert.NotNull(settingsVm.Diagnostics);
+        Assert.Null(settingsVm.DiagnosticsErrorMessage);
+        Assert.False(string.IsNullOrWhiteSpace(settingsVm.Diagnostics!.OsDescription));
+        Assert.False(string.IsNullOrWhiteSpace(settingsVm.Diagnostics.DatabasePath));
+
+        var workspacesVm = _provider.GetRequiredService<WorkspacesViewModel>();
+        workspacesVm.SearchQuery = "nonexistent-filter";
+        workspacesVm.FavouritesOnly = true;
+        Assert.True(workspacesVm.HasActiveFilter);
+        workspacesVm.ClearFiltersCommand.Execute(null);
+        Assert.False(workspacesVm.HasActiveFilter);
+        Assert.Equal(string.Empty, workspacesVm.SearchQuery);
+        Assert.False(workspacesVm.FavouritesOnly);
+    }
+
     public void Dispose()
     {
         _provider.Dispose();

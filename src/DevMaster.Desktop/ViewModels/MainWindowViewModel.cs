@@ -141,7 +141,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _settings.LastSelectedProjectId = _session.SelectedProjectId;
         _settings.IsNavigationCollapsed = IsNavigationCollapsed;
         _settings.IsMaximized = isMaximized;
-        if (!isMaximized && width >= 900 && height >= 600)
+        if (!double.IsNaN(width) && !double.IsNaN(height) &&
+            !double.IsNaN(left) && !double.IsNaN(top) &&
+            width >= 800 && height >= 550)
         {
             _settings.WindowWidth = width;
             _settings.WindowHeight = height;

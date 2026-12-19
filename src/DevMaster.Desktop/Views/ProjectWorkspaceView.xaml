@@ -47,11 +47,9 @@
 
         <Grid Grid.Row="1" Visibility="{Binding HasProject, Converter={StaticResource BoolVisibilityConverter}}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="320" MinWidth="220" />
+                <ColumnDefinition Width="380" MinWidth="260" />
                 <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="*" MinWidth="320" />
-                <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="340" MinWidth="240" />
+                <ColumnDefinition Width="*" MinWidth="340" />
             </Grid.ColumnDefinitions>
 
             <!-- LEFT COLUMN: Repositories, Folders & Runnable Targets -->
@@ -183,187 +181,257 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- CENTER COLUMN: Markdown README + Outline -->
+            <!-- RIGHT COLUMN: Toggleable README / Environments -->
             <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
-            <Border Grid.Column="2" Style="{StaticResource SurfaceCardStyle}" Padding="0">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-                    <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="14,10">
-                        <DockPanel>
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button Content="Preview" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2"
-                                        Command="{Binding SetReadmeModeCommand}" CommandParameter="Preview" Margin="0,0,4,0" />
-                                <Button Content="Source" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2"
-                                        Command="{Binding SetReadmeModeCommand}" CommandParameter="Source" Margin="0,0,4,0" />
-                                <Button Content="Refresh" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2"
-                                        Command="{Binding LoadRepositoryReadmeCommand}" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding ReadmeHeaderText}" Style="{StaticResource SectionHeadingTextStyle}" VerticalAlignment="Center" />
-                        </DockPanel>
-                    </Border>
-
-                    <Grid Grid.Row="1">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="180" />
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Grid.Column="0"
-                                   Text="{Binding ReadmeStatusMessage}"
-                                   Style="{StaticResource PageDescriptionTextStyle}"
-                                   Margin="16"
-                                   Visibility="{Binding ReadmeStatusMessage, Converter={StaticResource StringVisibilityConverter}}" />
-
-                        <FlowDocumentScrollViewer x:Name="MarkdownScrollViewer"
-                                                  Grid.Column="0"
-                                                  VerticalScrollBarVisibility="Auto"
-                                                  IsToolBarVisible="False"
-                                                  Visibility="{Binding IsPreviewMode, Converter={StaticResource BoolVisibilityConverter}}" />
-
-                        <TextBox Grid.Column="0"
-                                 Text="{Binding ReadmeContent, Mode=OneWay}"
-                                 IsReadOnly="True"
-                                 AcceptsReturn="True"
-                                 FontFamily="{StaticResource MonoFontFamily}"
-                                 FontSize="12"
-                                 BorderThickness="0"
-                                 Padding="14"
-                                 VerticalScrollBarVisibility="Auto"
-                                 HorizontalScrollBarVisibility="Auto"
-                                 Visibility="{Binding IsRawMode, Converter={StaticResource BoolVisibilityConverter}}" />
-
-                        <Border Grid.Column="1" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,0,0,0" Padding="10">
-                            <StackPanel>
-                                <TextBlock Text="OUTLINE" Style="{StaticResource MetadataTextStyle}" FontWeight="SemiBold" Margin="0,0,0,8" />
-                                <ListBox ItemsSource="{Binding ReadmeOutline}"
-                                         BorderThickness="0"
-                                         Background="Transparent"
-                                         SelectionChanged="OnOutlineSelectionChanged">
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Title}"
-                                                       Style="{StaticResource BodyTextStyle}"
-                                                       FontSize="12"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-                </Grid>
-            </Border>
-
-            <!-- RIGHT COLUMN: Environments & Resources -->
-            <GridSplitter Grid.Column="3" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
-            <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto">
-                <Border Style="{StaticResource SurfaceCardStyle}">
-                    <StackPanel>
-                        <TextBlock Text="Environments" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
-
-                        <ItemsControl ItemsSource="{Binding Project.Environments}" Margin="0,0,0,10">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Content="{Binding Name}"
-                                            Style="{StaticResource SecondaryButtonStyle}"
-                                            MinHeight="26"
-                                            Padding="10,3"
-                                            Margin="0,0,6,6"
-                                            Command="{Binding DataContext.SelectEnvironmentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding}" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-
-                        <!-- Production Environment Red Banner -->
-                        <Border Background="{DynamicResource DangerSoftBrush}"
-                                BorderBrush="{DynamicResource DangerBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="10,8"
-                                Margin="0,0,0,12"
-                                Visibility="{Binding IsProductionEnvironment, Converter={StaticResource BoolVisibilityConverter}}">
-                            <TextBlock Text="PRODUCTION ENVIRONMENT — Verify before opening tools or making changes."
-                                       Foreground="{DynamicResource DangerBrush}"
-                                       FontWeight="SemiBold"
-                                       FontSize="12"
-                                       TextWrapping="Wrap" />
-                        </Border>
-
-                        <!-- Grouped Resources -->
-                        <ItemsControl ItemsSource="{Binding GroupedResources}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <StackPanel Margin="0,0,0,12">
-                                        <TextBlock Text="{Binding Title}" Style="{StaticResource MetadataTextStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
-                                        <ItemsControl ItemsSource="{Binding Resources}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,8">
-                                                        <StackPanel>
-                                                            <DockPanel Margin="0,0,0,4">
-                                                                <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding Kind}" Tone="Neutral" />
-                                                                <TextBlock Text="{Binding Label}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                                            </DockPanel>
-
-                                                            <ItemsControl ItemsSource="{Binding Fields}" Margin="0,0,0,6">
-                                                                <ItemsControl.ItemTemplate>
-                                                                    <DataTemplate>
-                                                                        <DockPanel Margin="0,1,0,1">
-                                                                            <Button DockPanel.Dock="Right"
-                                                                                    Content="Copy"
-                                                                                    Style="{StaticResource SecondaryButtonStyle}"
-                                                                                    MinHeight="20"
-                                                                                    Padding="6,1"
-                                                                                    FontSize="10.5"
-                                                                                    Command="{Binding DataContext.CopyTextCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                                    CommandParameter="{Binding Value}" />
-                                                                            <TextBlock Style="{StaticResource MetadataTextStyle}" TextTrimming="CharacterEllipsis">
-                                                                                <Run Text="{Binding Key, Mode=OneWay}" FontWeight="SemiBold" />
-                                                                                <Run Text=": " />
-                                                                                <Run Text="{Binding Value, Mode=OneWay}" />
-                                                                            </TextBlock>
-                                                                        </DockPanel>
-                                                                    </DataTemplate>
-                                                                </ItemsControl.ItemTemplate>
-                                                            </ItemsControl>
-
-                                                            <TextBlock Text="{Binding Notes}"
-                                                                       Style="{StaticResource MetadataTextStyle}"
-                                                                       TextWrapping="Wrap"
-                                                                       Visibility="{Binding Notes, Converter={StaticResource StringVisibilityConverter}}"
-                                                                       Margin="0,0,0,6" />
-
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <Button Content="Open / Launch"
-                                                                        Style="{StaticResource PrimaryButtonStyle}"
-                                                                        MinHeight="24"
-                                                                        Padding="8,2"
-                                                                        FontSize="11.5"
-                                                                        Command="{Binding DataContext.ExecuteResourcePrimaryActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                        CommandParameter="{Binding}" />
-                                                            </StackPanel>
-                                                        </StackPanel>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                <!-- Section Toggle Bar -->
+                <Border Grid.Row="0"
+                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="4"
+                        Margin="0,0,0,10"
+                        HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="README"
+                                Command="{Binding SetRightPanelCommand}"
+                                CommandParameter="Readme"
+                                MinHeight="28"
+                                Padding="14,4"
+                                Margin="0,0,4,0">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsReadmePanelActive}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                                            <Setter Property="Foreground" Value="White" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Command="{Binding SetRightPanelCommand}"
+                                CommandParameter="Environments"
+                                MinHeight="28"
+                                Padding="14,4">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsEnvironmentsPanelActive}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                                            <Setter Property="Foreground" Value="White" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <TextBlock>
+                                <Run Text="Environments (" /><Run Text="{Binding Project.Environments.Count, Mode=OneWay}" /><Run Text=")" />
+                            </TextBlock>
+                        </Button>
                     </StackPanel>
                 </Border>
-            </ScrollViewer>
+
+                <!-- Panel A: Markdown README + Outline -->
+                <Border Grid.Row="1"
+                        Style="{StaticResource SurfaceCardStyle}"
+                        Padding="0"
+                        Visibility="{Binding IsReadmePanelActive, Converter={StaticResource BoolVisibilityConverter}}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Content="Preview" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2"
+                                            Command="{Binding SetReadmeModeCommand}" CommandParameter="Preview" Margin="0,0,4,0" />
+                                    <Button Content="Source" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2"
+                                            Command="{Binding SetReadmeModeCommand}" CommandParameter="Source" Margin="0,0,4,0" />
+                                    <Button Content="Refresh" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2"
+                                            Command="{Binding LoadRepositoryReadmeCommand}" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding ReadmeHeaderText}" Style="{StaticResource SectionHeadingTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                        </Border>
+
+                        <Grid Grid.Row="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding ReadmeStatusMessage}"
+                                       Style="{StaticResource PageDescriptionTextStyle}"
+                                       Margin="16"
+                                       TextWrapping="Wrap"
+                                       Visibility="{Binding ReadmeStatusMessage, Converter={StaticResource StringVisibilityConverter}}" />
+
+                            <FlowDocumentScrollViewer x:Name="MarkdownScrollViewer"
+                                                      Grid.Column="0"
+                                                      VerticalScrollBarVisibility="Auto"
+                                                      IsToolBarVisible="False"
+                                                      Visibility="{Binding ShowReadmePreview, Converter={StaticResource BoolVisibilityConverter}}" />
+
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding ReadmeContent, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     AcceptsReturn="True"
+                                     Background="Transparent"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     FontFamily="{StaticResource MonoFontFamily}"
+                                     FontSize="12"
+                                     BorderThickness="0"
+                                     Padding="14"
+                                     VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Auto"
+                                     Visibility="{Binding ShowReadmeSource, Converter={StaticResource BoolVisibilityConverter}}" />
+
+                            <Border Grid.Column="1"
+                                    Width="180"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1,0,0,0"
+                                    Padding="10"
+                                    Visibility="{Binding HasReadmeOutline, Converter={StaticResource BoolVisibilityConverter}}">
+                                <StackPanel>
+                                    <TextBlock Text="OUTLINE" Style="{StaticResource MetadataTextStyle}" FontWeight="SemiBold" Margin="0,0,0,8" />
+                                    <ListBox ItemsSource="{Binding ReadmeOutline}"
+                                             BorderThickness="0"
+                                             Background="Transparent"
+                                             SelectionChanged="OnOutlineSelectionChanged">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Title}"
+                                                           Style="{StaticResource BodyTextStyle}"
+                                                           FontSize="12"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- Panel B: Environments & Resources -->
+                <ScrollViewer Grid.Row="1"
+                              VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding IsEnvironmentsPanelActive, Converter={StaticResource BoolVisibilityConverter}}">
+                    <Border Style="{StaticResource SurfaceCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="Environments" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
+
+                            <ItemsControl ItemsSource="{Binding Project.Environments}" Margin="0,0,0,10">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding Name}"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                MinHeight="26"
+                                                Padding="10,3"
+                                                Margin="0,0,6,6"
+                                                Command="{Binding DataContext.SelectEnvironmentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- Production Environment Red Banner -->
+                            <Border Background="{DynamicResource DangerSoftBrush}"
+                                    BorderBrush="{DynamicResource DangerBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10,8"
+                                    Margin="0,0,0,12"
+                                    Visibility="{Binding IsProductionEnvironment, Converter={StaticResource BoolVisibilityConverter}}">
+                                <TextBlock Text="PRODUCTION ENVIRONMENT — Verify before opening tools or making changes."
+                                           Foreground="{DynamicResource DangerBrush}"
+                                           FontWeight="SemiBold"
+                                           FontSize="12"
+                                           TextWrapping="Wrap" />
+                            </Border>
+
+                            <!-- Grouped Resources -->
+                            <ItemsControl ItemsSource="{Binding GroupedResources}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,12">
+                                            <TextBlock Text="{Binding Title}" Style="{StaticResource MetadataTextStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                            <ItemsControl ItemsSource="{Binding Resources}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,8">
+                                                            <StackPanel>
+                                                                <DockPanel Margin="0,0,0,4">
+                                                                    <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding Kind}" Tone="Neutral" />
+                                                                    <TextBlock Text="{Binding Label}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                                </DockPanel>
+
+                                                                <ItemsControl ItemsSource="{Binding Fields}" Margin="0,0,0,6">
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <DockPanel Margin="0,1,0,1">
+                                                                                <Button DockPanel.Dock="Right"
+                                                                                        Content="Copy"
+                                                                                        Style="{StaticResource SecondaryButtonStyle}"
+                                                                                        MinHeight="20"
+                                                                                        Padding="6,1"
+                                                                                        FontSize="10.5"
+                                                                                        Command="{Binding DataContext.CopyTextCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                                        CommandParameter="{Binding Value}" />
+                                                                                <TextBlock Style="{StaticResource MetadataTextStyle}" TextTrimming="CharacterEllipsis">
+                                                                                    <Run Text="{Binding Key, Mode=OneWay}" FontWeight="SemiBold" />
+                                                                                    <Run Text=": " />
+                                                                                    <Run Text="{Binding Value, Mode=OneWay}" />
+                                                                                </TextBlock>
+                                                                            </DockPanel>
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+
+                                                                <TextBlock Text="{Binding Notes}"
+                                                                           Style="{StaticResource MetadataTextStyle}"
+                                                                           TextWrapping="Wrap"
+                                                                           Visibility="{Binding Notes, Converter={StaticResource StringVisibilityConverter}}"
+                                                                           Margin="0,0,0,6" />
+
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <Button Content="Open / Launch"
+                                                                            Style="{StaticResource PrimaryButtonStyle}"
+                                                                            MinHeight="24"
+                                                                            Padding="8,2"
+                                                                            FontSize="11.5"
+                                                                            Command="{Binding DataContext.ExecuteResourcePrimaryActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                            CommandParameter="{Binding}" />
+                                                                </StackPanel>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </ScrollViewer>
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>

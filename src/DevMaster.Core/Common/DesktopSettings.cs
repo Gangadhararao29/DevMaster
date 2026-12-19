@@ -67,4 +67,7 @@ public sealed class DesktopSettings
 
     [JsonPropertyName("databasePathOverride")]
     public string? DatabasePathOverride { get; set; }
+
+    [JsonPropertyName("workspaceRootPath")]
+    public string? WorkspaceRootPath { get; set; }
 }

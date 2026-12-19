@@ -6,6 +6,7 @@ using DevMaster.Core.Common;
 using DevMaster.Core.Enums;
 using DevMaster.Core.Interfaces;
 using DevMaster.Core.Models;
+using DevMaster.Core.Validation;
 using DevMaster.Desktop.Services;
 
 namespace DevMaster.Desktop.ViewModels;
@@ -15,6 +16,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IThemeService _themeService;
     private readonly IDesktopSettingsService _desktopSettings;
     private readonly IDevMasterStore _store;
+    private readonly IProjectDiscoveryService _discoveryService;
     private readonly ILaunchToolDetector _toolDetector;
     private readonly IConfigTransferService _transferService;
     private readonly ILegacyMigrationService _legacyMigration;
@@ -31,7 +33,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _minimizeToTrayOnClose;
     [ObservableProperty] private bool _showTrayIcon = true;
     [ObservableProperty] private bool _offlineMode;
+    [ObservableProperty] private string _workspaceRootPath = string.Empty;
+    [ObservableProperty] private string _workspaceImportStatus = string.Empty;
+    [ObservableProperty] private bool _isImportingWorkspaceRoot;
     [ObservableProperty] private DiagnosticsSummary? _diagnostics;
+    [ObservableProperty] private bool _isLoadingDiagnostics;
+    [ObservableProperty] private string? _diagnosticsErrorMessage;
     [ObservableProperty] private string _importStatusMessage = string.Empty;
     [ObservableProperty] private string _selectedCategory = "General";
 
@@ -47,6 +54,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDeveloperToolsCategory));
         OnPropertyChanged(nameof(IsStorageCategory));
         OnPropertyChanged(nameof(IsDiagnosticsCategory));
+
+        if (value == "Diagnostics" && Diagnostics is null && !IsLoadingDiagnostics)
+        {
+            _ = RefreshDiagnosticsAsync();
+        }
     }
 
     public ObservableCollection<LaunchToolStatus> LaunchTools { get; } = [];
@@ -60,6 +72,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         IThemeService themeService,
         IDesktopSettingsService desktopSettings,
         IDevMasterStore store,
+        IProjectDiscoveryService discoveryService,
         ILaunchToolDetector toolDetector,
         IConfigTransferService transferService,
         ILegacyMigrationService legacyMigration,
@@ -75,6 +88,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _themeService = themeService;
         _desktopSettings = desktopSettings;
         _store = store;
+        _discoveryService = discoveryService;
         _toolDetector = toolDetector;
         _transferService = transferService;
         _legacyMigration = legacyMigration;
@@ -102,19 +116,47 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     public async Task RefreshAsync()
     {
-        var settings = await _desktopSettings.LoadAsync();
-        MinimizeToTrayOnClose = settings.MinimizeToTrayOnClose;
-        ShowTrayIcon = settings.ShowTrayIcon;
-        OfflineMode = settings.OfflineMode;
-
-        var tools = await _toolDetector.DetectToolsAsync();
-        LaunchTools.Clear();
-        foreach (var t in tools)
+        try
         {
-            LaunchTools.Add(t);
+            var settings = await _desktopSettings.LoadAsync();
+            MinimizeToTrayOnClose = settings.MinimizeToTrayOnClose;
+            ShowTrayIcon = settings.ShowTrayIcon;
+            OfflineMode = settings.OfflineMode;
+            WorkspaceRootPath = settings.WorkspaceRootPath ?? string.Empty;
+
+            var tools = await _toolDetector.DetectToolsAsync();
+            LaunchTools.Clear();
+            foreach (var t in tools)
+            {
+                LaunchTools.Add(t);
+            }
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("Settings refresh failed", ex.Message, StatusTone.Danger);
         }
 
-        Diagnostics = await _diagnosticsService.GetDiagnosticsAsync();
+        await RefreshDiagnosticsAsync();
+    }
+
+    [RelayCommand]
+    public async Task RefreshDiagnosticsAsync()
+    {
+        IsLoadingDiagnostics = true;
+        DiagnosticsErrorMessage = null;
+        try
+        {
+            Diagnostics = await _diagnosticsService.GetDiagnosticsAsync();
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsErrorMessage = ex.Message;
+            _notifications.Notify("Diagnostics failed", ex.Message, StatusTone.Danger);
+        }
+        finally
+        {
+            IsLoadingDiagnostics = false;
+        }
     }
 
     [RelayCommand]
@@ -138,9 +180,164 @@ public sealed partial class SettingsViewModel : ObservableObject
         current.MinimizeToTrayOnClose = MinimizeToTrayOnClose;
         current.ShowTrayIcon = ShowTrayIcon;
         current.OfflineMode = OfflineMode;
+        current.WorkspaceRootPath = string.IsNullOrWhiteSpace(WorkspaceRootPath) ? null : WorkspaceRootPath.Trim();
         current.Theme = _themeService.CurrentThemeName;
         await _desktopSettings.SaveAsync(current);
+        _session.NotifyProjectsCatalogChanged();
         _notifications.Notify("Preferences saved", "Updated desktop behavior settings.", StatusTone.Success);
+    }
+
+    [RelayCommand]
+    public async Task BrowseWorkspaceRootAsync()
+    {
+        var folder = await _folderPicker.PickFolderAsync(string.IsNullOrWhiteSpace(WorkspaceRootPath) ? null : WorkspaceRootPath);
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            WorkspaceRootPath = folder;
+        }
+    }
+
+    [RelayCommand]
+    public async Task ImportWorkspaceRootAsync()
+    {
+        if (IsImportingWorkspaceRoot) return;
+
+        if (!PathGuard.TryNormalizeRootPath(WorkspaceRootPath, out var normalizedRoot, out var rootError) ||
+            !Directory.Exists(normalizedRoot))
+        {
+            WorkspaceImportStatus = rootError ?? "Select an existing root folder first.";
+            _notifications.Notify("Workspace import failed", WorkspaceImportStatus, StatusTone.Warning);
+            return;
+        }
+
+        IsImportingWorkspaceRoot = true;
+        WorkspaceImportStatus = string.Empty;
+
+        try
+        {
+            var settings = await _desktopSettings.LoadAsync();
+            settings.WorkspaceRootPath = normalizedRoot;
+            await _desktopSettings.SaveAsync(settings);
+            WorkspaceRootPath = normalizedRoot;
+
+            var existingProjects = await _store.ListProjectsAsync();
+            var existingRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var existingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in existingProjects)
+            {
+                existingNames.Add(p.Name);
+                if (PathGuard.TryNormalizeRootPath(p.RootPath, out var normalizedExisting, out _))
+                {
+                    existingRoots.Add(normalizedExisting);
+                }
+            }
+
+            var skipNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "node_modules", "bin", "obj", "packages", "$RECYCLE.BIN", "System Volume Information"
+            };
+
+            var imported = 0;
+            var skipped = 0;
+            var rootName = new DirectoryInfo(normalizedRoot).Name;
+
+            foreach (var subDir in Directory.EnumerateDirectories(normalizedRoot))
+            {
+                var dirInfo = new DirectoryInfo(subDir);
+                if (dirInfo.Name.StartsWith('.') ||
+                    skipNames.Contains(dirInfo.Name) ||
+                    (dirInfo.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    continue;
+                }
+
+                if (!PathGuard.TryNormalizeRootPath(dirInfo.FullName, out var normalizedSub, out _))
+                {
+                    continue;
+                }
+
+                if (existingRoots.Contains(normalizedSub))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                ProjectRecord project;
+                try
+                {
+                    var suggestion = await _discoveryService.DiscoverAsync(normalizedSub);
+                    var candidateName = string.IsNullOrWhiteSpace(suggestion.SuggestedName) ? dirInfo.Name : suggestion.SuggestedName;
+                    if (existingNames.Contains(candidateName))
+                    {
+                        candidateName = $"{candidateName} ({rootName})";
+                    }
+
+                    project = new ProjectRecord
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        Name = candidateName,
+                        Description = $"Imported from workspace root ({rootName})",
+                        RootPath = normalizedSub,
+                        Repositories = suggestion.Repositories.Select(r => new RepositoryRecord
+                        {
+                            Id = Guid.NewGuid().ToString("N"),
+                            Name = r.Name,
+                            Type = r.Type,
+                            GitHubUrl = r.GitHubUrl,
+                            DefaultBranch = r.DefaultBranch,
+                            LocalPath = r.LocalPath,
+                            Ide = string.IsNullOrWhiteSpace(r.SuggestedIde) ? settings.DefaultIde : r.SuggestedIde
+                        }).ToList(),
+                        Folders = suggestion.Folders.Select(f => new ProjectFolderRecord
+                        {
+                            Id = Guid.NewGuid().ToString("N"),
+                            Name = f.Name,
+                            LocalPath = f.LocalPath,
+                            Kind = f.Kind
+                        }).ToList(),
+                        Environments =
+                        [
+                            new EnvironmentRecord { Id = Guid.NewGuid().ToString("N"), Name = "DEV", Order = 0 }
+                        ]
+                    };
+                }
+                catch
+                {
+                    var fallbackName = existingNames.Contains(dirInfo.Name) ? $"{dirInfo.Name} ({rootName})" : dirInfo.Name;
+                    project = new ProjectRecord
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        Name = fallbackName,
+                        Description = $"Imported from workspace root ({rootName})",
+                        RootPath = normalizedSub,
+                        Environments =
+                        [
+                            new EnvironmentRecord { Id = Guid.NewGuid().ToString("N"), Name = "DEV", Order = 0 }
+                        ]
+                    };
+                }
+
+                await _store.CreateProjectAsync(project);
+                existingRoots.Add(normalizedSub);
+                existingNames.Add(project.Name);
+                imported++;
+            }
+
+            _session.NotifyProjectsCatalogChanged();
+            WorkspaceImportStatus = imported == 0 && skipped == 0
+                ? "No project subfolders found in the selected root folder."
+                : $"Imported {imported} project(s) from '{normalizedRoot}'{(skipped > 0 ? $" ({skipped} already existed)" : string.Empty)}.";
+            _notifications.Notify("Workspace root imported", WorkspaceImportStatus, imported > 0 ? StatusTone.Success : StatusTone.Info);
+        }
+        catch (Exception ex)
+        {
+            WorkspaceImportStatus = ex.Message;
+            _notifications.Notify("Workspace import error", ex.Message, StatusTone.Danger);
+        }
+        finally
+        {
+            IsImportingWorkspaceRoot = false;
+        }
     }
 
     [RelayCommand]
@@ -278,8 +475,44 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     public async Task CopyDiagnosticsMarkdownAsync()
     {
-        var md = await _diagnosticsService.FormatDiagnosticsMarkdownAsync();
-        _clipboard.TrySetText(md);
-        _notifications.Notify("Diagnostics copied", "Diagnostic summary copied to clipboard as Markdown.", StatusTone.Success);
+        try
+        {
+            var md = await _diagnosticsService.FormatDiagnosticsMarkdownAsync();
+            if (_clipboard.TrySetText(md))
+            {
+                _notifications.Notify("Diagnostics copied", "Diagnostic summary copied to clipboard as Markdown.", StatusTone.Success);
+            }
+            else
+            {
+                _notifications.Notify("Copy failed", "Could not access the Windows clipboard.", StatusTone.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsErrorMessage = ex.Message;
+            _notifications.Notify("Copy diagnostics failed", ex.Message, StatusTone.Danger);
+        }
+    }
+
+    [RelayCommand]
+    public async Task ExportDiagnosticsMarkdownAsync()
+    {
+        var targetPath = await _filePicker.PickSaveFileAsync(
+            "Export DevMaster Diagnostics",
+            "Markdown Files (*.md)|*.md|Text Files (*.txt)|*.txt",
+            $"devmaster-diagnostics-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.md",
+            _paths.ExportsDirectory);
+        if (string.IsNullOrWhiteSpace(targetPath)) return;
+
+        try
+        {
+            var md = await _diagnosticsService.FormatDiagnosticsMarkdownAsync();
+            await File.WriteAllTextAsync(targetPath, md);
+            _notifications.Notify("Diagnostics exported", $"Saved diagnostics report to '{targetPath}'.", StatusTone.Success);
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("Export diagnostics failed", ex.Message, StatusTone.Danger);
+        }
     }
 }

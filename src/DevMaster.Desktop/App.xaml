@@ -21,6 +21,7 @@
             <conv:CountToVisibilityConverter x:Key="CountVisibilityConverter" />
             <conv:ToneToForegroundConverter x:Key="ToneForegroundConverter" />
             <conv:ToneToBackgroundConverter x:Key="ToneBackgroundConverter" />
+            <conv:WorkspacePathDisplayConverter x:Key="WorkspacePathDisplayConverter" />
 
             <DataTemplate DataType="{x:Type vm:OverviewViewModel}">
                 <views:OverviewView />

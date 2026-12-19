@@ -39,6 +39,7 @@ public sealed partial class ProjectAnalyzer : IProjectAnalyzer
         var techSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var requirements = new List<ProjectRequirement>();
         var warnings = new List<string>();
+        var hasSolutionFile = false;
 
         foreach (var file in files)
         {
@@ -49,6 +50,11 @@ public sealed partial class ProjectAnalyzer : IProjectAnalyzer
             {
                 techSet.Add(".NET");
                 await ParseGlobalJsonAsync(file, requirements, warnings, cancellationToken).ConfigureAwait(false);
+            }
+            else if (name.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))
+            {
+                techSet.Add(".NET");
+                hasSolutionFile = true;
             }
             else if (name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase))
             {
@@ -128,6 +134,35 @@ public sealed partial class ProjectAnalyzer : IProjectAnalyzer
                     requirements.Add(new ProjectRequirement($"req-gradle-{file.RelPath}", "gradle", "Gradle", file.RelPath, "*", "presence"));
                 }
             }
+        }
+
+        if (techSet.Contains("Node.js") && !requirements.Any(r => r.ToolId.Equals("node", StringComparison.OrdinalIgnoreCase)))
+        {
+            var pkgFile = detectedRelFiles.FirstOrDefault(f => Path.GetFileName(f).Equals("package.json", StringComparison.OrdinalIgnoreCase)) ?? "package.json";
+            requirements.Add(new ProjectRequirement(
+                Id: $"req-node-presence-{pkgFile}",
+                ToolId: "node",
+                DisplayName: "Node.js",
+                SourceFile: pkgFile,
+                RequiredExpression: "*",
+                RequiredKind: "presence",
+                Explanation: $"Node.js manifest detected at {pkgFile}."));
+        }
+
+        if ((hasSolutionFile || techSet.Contains(".NET")) && !requirements.Any(r => r.ToolId.Equals("dotnet", StringComparison.OrdinalIgnoreCase)))
+        {
+            var slnFile = detectedRelFiles.FirstOrDefault(f =>
+                f.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) ||
+                f.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase) ||
+                f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) ?? ".";
+            requirements.Add(new ProjectRequirement(
+                Id: $"req-dotnet-presence-{slnFile}",
+                ToolId: "dotnet",
+                DisplayName: ".NET SDK",
+                SourceFile: slnFile,
+                RequiredExpression: "*",
+                RequiredKind: "presence",
+                Explanation: $".NET project or solution detected at {slnFile}."));
         }
 
         // Deduplicate by requirement id

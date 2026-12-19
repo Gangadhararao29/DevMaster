@@ -47,6 +47,14 @@ public static class PathResolver
         if (string.IsNullOrWhiteSpace(filePath)) return false;
         if (!filePath.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)) return false;
 
+        // winget.exe and wt.exe in WindowsApps are legitimate 0-byte AppExecutionAlias reparse points.
+        var fileName = Path.GetFileName(filePath);
+        if (fileName.Equals("winget.exe", StringComparison.OrdinalIgnoreCase) ||
+            fileName.Equals("wt.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         try
         {
             var info = new FileInfo(filePath);
@@ -163,22 +171,149 @@ public static class PathResolver
 
     public static IReadOnlyList<string> FindBrokenPathEntries()
     {
-        var broken = new List<string>();
-        foreach (var entry in GetProcessPathEntries())
+        return InspectPathEntries()
+            .Where(i => i.IssueType is "Missing directory" or "Invalid PATH entry" or "Inaccessible directory")
+            .Select(i => i.Location)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public static IReadOnlyList<HealthDiagnosticDetail> InspectPathEntries() =>
+        InspectPathEntries(GetProcessPathEntries());
+
+    public static IReadOnlyList<HealthDiagnosticDetail> InspectPathEntries(IEnumerable<string> entries)
+    {
+        var issues = new List<HealthDiagnosticDetail>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var invalidChars = Path.GetInvalidPathChars();
+
+        foreach (var rawEntry in entries)
         {
+            var entry = rawEntry.Trim();
+            if (string.IsNullOrWhiteSpace(entry))
+            {
+                continue;
+            }
+
+            var affectedTool = InferAffectedToolFromPath(entry);
+
+            // Check invalid syntax / unexpanded variables / stray quotes
+            if (entry.Contains('"') ||
+                (entry.Contains('%') && entry.IndexOf('%') != entry.LastIndexOf('%')) ||
+                entry.IndexOfAny(invalidChars) >= 0)
+            {
+                issues.Add(new HealthDiagnosticDetail(
+                    IssueType: "Invalid PATH entry",
+                    Location: entry,
+                    AffectedTool: affectedTool,
+                    Explanation: "This PATH entry contains quotes, invalid path characters, or an unexpanded environment variable, so Windows cannot resolve executables from it.",
+                    RecommendedAction: "Edit System or User Environment Variables and fix or remove this malformed PATH entry."));
+                continue;
+            }
+
+            var normalized = entry.TrimEnd('\\', '/');
+            if (!seen.Add(normalized))
+            {
+                issues.Add(new HealthDiagnosticDetail(
+                    IssueType: "Duplicate PATH entry",
+                    Location: entry,
+                    AffectedTool: affectedTool,
+                    Explanation: "This directory appears multiple times in PATH, which slows down command lookup and can mask ordering issues.",
+                    RecommendedAction: "Remove the duplicate entry from User or System PATH."));
+                continue;
+            }
+
             try
             {
+                if (!Path.IsPathFullyQualified(entry))
+                {
+                    issues.Add(new HealthDiagnosticDetail(
+                        IssueType: "Invalid PATH entry",
+                        Location: entry,
+                        AffectedTool: affectedTool,
+                        Explanation: "PATH contains a relative path instead of an absolute directory path, which behaves unpredictably depending on the current working directory.",
+                        RecommendedAction: "Replace this relative entry with a full absolute directory path."));
+                    continue;
+                }
+
                 if (!Directory.Exists(entry))
                 {
-                    broken.Add(entry);
+                    // Distinguish missing vs inaccessible root/network/permission issues
+                    var root = Path.GetPathRoot(entry);
+                    if (!string.IsNullOrWhiteSpace(root) && !Directory.Exists(root))
+                    {
+                        issues.Add(new HealthDiagnosticDetail(
+                            IssueType: "Inaccessible directory",
+                            Location: entry,
+                            AffectedTool: affectedTool,
+                            Explanation: $"The drive or network root '{root}' for this PATH entry is currently unavailable or inaccessible.",
+                            RecommendedAction: "Reconnect the drive/share or remove this PATH entry if the location is no longer used."));
+                    }
+                    else
+                    {
+                        issues.Add(new HealthDiagnosticDetail(
+                            IssueType: "Missing directory",
+                            Location: entry,
+                            AffectedTool: affectedTool,
+                            Explanation: "This directory is configured in PATH but does not exist on disk.",
+                            RecommendedAction: "Correct the directory path or remove the stale PATH entry in Environment Variables."));
+                    }
+                    continue;
                 }
+
+                // Verify directory is actually accessible
+                _ = Directory.EnumerateFileSystemEntries(entry).Take(1).ToList();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                issues.Add(new HealthDiagnosticDetail(
+                    IssueType: "Inaccessible directory",
+                    Location: entry,
+                    AffectedTool: affectedTool,
+                    Explanation: "The directory exists but the current user lacks permission to read its contents.",
+                    RecommendedAction: "Check folder permissions or remove the restricted entry from PATH."));
+            }
+            catch (Exception ex) when (ex is IOException or System.Security.SecurityException)
+            {
+                issues.Add(new HealthDiagnosticDetail(
+                    IssueType: "Inaccessible directory",
+                    Location: entry,
+                    AffectedTool: affectedTool,
+                    Explanation: $"Could not access this PATH directory: {ex.Message}",
+                    RecommendedAction: "Verify the folder is reachable and readable, or remove it from PATH."));
             }
             catch
             {
-                broken.Add(entry);
+                issues.Add(new HealthDiagnosticDetail(
+                    IssueType: "Invalid PATH entry",
+                    Location: entry,
+                    AffectedTool: affectedTool,
+                    Explanation: "The PATH entry could not be parsed as a valid Windows directory path.",
+                    RecommendedAction: "Remove or correct the invalid entry in Environment Variables."));
             }
         }
-        return broken.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        return issues;
+    }
+
+    public static string? InferAffectedToolFromPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var lower = path.ToLowerInvariant();
+        if (lower.Contains("nodejs") || lower.Contains("\\node") || lower.Contains("nvm") || lower.Contains("fnm") || lower.Contains("volta")) return "Node.js";
+        if (lower.Contains("dotnet")) return ".NET SDK";
+        if (lower.Contains("python") || lower.Contains("pyenv")) return "Python";
+        if (lower.Contains("\\git")) return "Git";
+        if (lower.Contains("docker")) return "Docker";
+        if (lower.Contains("java") || lower.Contains("jdk") || lower.Contains("temurin") || lower.Contains("corretto")) return "Java / JDK";
+        if (lower.Contains("\\go\\") || lower.EndsWith("\\go\\bin")) return "Go";
+        if (lower.Contains("cargo") || lower.Contains("rustup")) return "Rust";
+        if (lower.Contains("windowsapps")) return "WinGet / Store Apps";
+        if (lower.Contains("vs code") || lower.Contains("vscode")) return "VS Code";
+        if (lower.Contains("flutter")) return "Flutter";
+        if (lower.Contains("scoop")) return "Scoop";
+        if (lower.Contains("chocolatey")) return "Chocolatey";
+        return null;
     }
 
     public static IReadOnlyList<PathDiagnosticFinding> DiagnosePaths(

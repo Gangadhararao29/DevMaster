@@ -15,41 +15,50 @@
                              Title="Workspaces"
                              Description="Browse, discover, launch, and manage local developer projects, repositories, and environments.">
             <controls:PageHeader.ActionsContent>
-                <StackPanel Orientation="Horizontal">
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="Load Sample Project"
                             Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding LoadSampleProjectCommand}"
-                            Margin="0,0,8,0" />
-                    <Button Content="Blank Project"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Command="{Binding NewEmptyProjectInEditorCommand}"
-                            Margin="0,0,8,0" />
-                    <Button Content="+ New Project Wizard"
+                            Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}"
+                            Margin="0,0,8,4" />
+                    <Button Content="+ Add Project"
                             Style="{StaticResource PrimaryButtonStyle}"
-                            Command="{Binding OpenWizardCommand}" />
-                </StackPanel>
+                            Command="{Binding OpenWizardCommand}"
+                            Margin="0,0,0,4" />
+                </WrapPanel>
             </controls:PageHeader.ActionsContent>
         </controls:PageHeader>
 
         <!-- Search & Filter Bar -->
         <Border Grid.Row="1" Style="{StaticResource CompactCardStyle}" Margin="0,0,0,12">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <controls:SearchBox Grid.Column="0"
+                                    MinWidth="200"
+                                    VerticalAlignment="Center"
+                                    Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    Placeholder="Filter by project name, tag, description, or root path..." />
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                     <CheckBox Content="Favourites only"
                               IsChecked="{Binding FavouritesOnly}"
                               VerticalAlignment="Center"
-                              Margin="12,0,14,0" />
+                              Margin="0,0,14,0" />
                     <TextBlock Text="Sort:" Style="{StaticResource MetadataTextStyle}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox Width="130" SelectedValue="{Binding SortBy}" SelectedValuePath="Tag">
+                    <ComboBox Width="136"
+                              VerticalAlignment="Center"
+                              SelectedValue="{Binding SortBy}"
+                              SelectedValuePath="Tag">
                         <ComboBoxItem Content="Last Opened" Tag="LastOpened" />
                         <ComboBoxItem Content="Name (A-Z)" Tag="Name" />
                         <ComboBoxItem Content="Most Repos" Tag="Repos" />
                     </ComboBox>
                 </StackPanel>
-
-                <controls:SearchBox Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                    Placeholder="Filter by project name, tag, description, or root path..." />
-            </DockPanel>
+            </Grid>
         </Border>
 
         <controls:ErrorBanner Grid.Row="2"
@@ -59,103 +68,163 @@
                               Margin="0,0,0,12" />
 
         <Grid Grid.Row="3">
+            <!-- Loading State -->
+            <Border Style="{StaticResource SurfaceCardStyle}"
+                    Padding="24"
+                    VerticalAlignment="Top"
+                    Visibility="{Binding IsLoading, Converter={StaticResource BoolVisibilityConverter}}">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <ui:ProgressRing IsIndeterminate="True" Width="22" Height="22" Margin="0,0,12,0" />
+                    <TextBlock Text="Loading workspaces..."
+                               Style="{StaticResource PageDescriptionTextStyle}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+
+            <!-- Empty State -->
             <controls:EmptyState IconSymbol="FolderOpen24"
-                                 Title="No Projects Match"
-                                 Description="Create a workspace with the guided 5-step Wizard, load the interactive Sample Project, or import a config in Settings."
+                                 Title="No Projects Found"
+                                 Description="Add a project, import a workspace root folder in Settings, or clear active filters."
                                  Visibility="{Binding HasNoProjects, Converter={StaticResource BoolVisibilityConverter}}">
                 <controls:EmptyState.ActionContent>
-                    <StackPanel Orientation="Horizontal">
+                    <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button Content="Clear Filters"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding ClearFiltersCommand}"
+                                Visibility="{Binding HasActiveFilter, Converter={StaticResource BoolVisibilityConverter}}"
+                                Margin="0,0,8,4" />
                         <Button Content="Load Sample Project"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Command="{Binding LoadSampleProjectCommand}"
-                                Margin="0,0,8,0" />
-                        <Button Content="+ New Project Wizard"
+                                Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}"
+                                Margin="0,0,8,4" />
+                        <Button Content="+ Add Project"
                                 Style="{StaticResource PrimaryButtonStyle}"
-                                Command="{Binding OpenWizardCommand}" />
-                    </StackPanel>
+                                Command="{Binding OpenWizardCommand}"
+                                Margin="0,0,0,4" />
+                    </WrapPanel>
                 </controls:EmptyState.ActionContent>
             </controls:EmptyState>
 
-            <ScrollViewer VerticalScrollBarVisibility="Auto"
+            <!-- Responsive Project Cards Grid -->
+            <ScrollViewer x:Name="ProjectsScrollViewer"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          SizeChanged="OnProjectsAreaSizeChanged"
                           Visibility="{Binding HasNoProjects, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}">
-                <ItemsControl ItemsSource="{Binding FilteredProjects}">
+                <ItemsControl ItemsSource="{Binding FilteredProjects}" Margin="0,0,-12,0">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal" />
+                            <UniformGrid Columns="2"
+                                         VerticalAlignment="Top"
+                                         Loaded="OnProjectsGridLoaded" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Style="{StaticResource SurfaceCardStyle}" Width="372" Margin="0,0,12,12">
-                                <StackPanel>
-                                    <DockPanel Margin="0,0,0,6">
-                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,12,12">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Header: Project Name + Favourite -->
+                                    <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <controls:StatusBadge Text="FAV"
+                                                                  Tone="Accent"
+                                                                  Margin="0,0,6,0"
+                                                                  Visibility="{Binding IsFavourite, Converter={StaticResource BoolVisibilityConverter}}" />
                                             <Button Content="★"
                                                     Style="{StaticResource SecondaryButtonStyle}"
                                                     MinHeight="24"
+                                                    MinWidth="28"
                                                     Padding="6,2"
                                                     ToolTip="Toggle Favourite"
                                                     Command="{Binding DataContext.ToggleFavouriteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    Margin="0,0,4,0" />
-                                            <controls:StatusBadge Text="FAV"
-                                                                  Tone="Accent"
-                                                                  Visibility="{Binding IsFavourite, Converter={StaticResource BoolVisibilityConverter}}" />
+                                                    CommandParameter="{Binding}" />
                                         </StackPanel>
                                         <TextBlock Text="{Binding Name}"
                                                    Style="{StaticResource SectionHeadingTextStyle}"
-                                                   TextTrimming="CharacterEllipsis" />
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding Name}"
+                                                   VerticalAlignment="Center" />
                                     </DockPanel>
 
-                                    <TextBlock Text="{Binding Description}"
+                                    <!-- Description -->
+                                    <TextBlock Grid.Row="1"
+                                               Text="{Binding Description}"
                                                Style="{StaticResource PageDescriptionTextStyle}"
+                                               TextWrapping="Wrap"
                                                TextTrimming="CharacterEllipsis"
-                                               MaxHeight="38"
+                                               MaxHeight="40"
+                                               ToolTip="{Binding Description}"
+                                               Visibility="{Binding Description, Converter={StaticResource StringVisibilityConverter}}"
                                                Margin="0,0,0,8" />
 
-                                    <TextBlock Text="{Binding RootPath}"
-                                               Style="{StaticResource MonospaceTextStyle}"
+                                    <!-- Root Path -->
+                                    <Border Grid.Row="2"
+                                            Background="{DynamicResource SurfaceSecondaryBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Padding="8,4"
+                                            Margin="0,0,0,8">
+                                        <TextBlock Style="{StaticResource MonospaceTextStyle}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding RootPath}">
+                                            <TextBlock.Text>
+                                                <MultiBinding Converter="{StaticResource WorkspacePathDisplayConverter}">
+                                                    <Binding Path="RootPath" />
+                                                    <Binding Path="DataContext.WorkspaceRootPath" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                </MultiBinding>
+                                            </TextBlock.Text>
+                                        </TextBlock>
+                                    </Border>
+
+                                    <!-- Metadata Counts -->
+                                    <TextBlock Grid.Row="3"
+                                               Style="{StaticResource MetadataTextStyle}"
                                                TextTrimming="CharacterEllipsis"
-                                               ToolTip="{Binding RootPath}"
-                                               Margin="0,0,0,8" />
+                                               Margin="0,0,0,12">
+                                        <Run Text="{Binding Repositories.Count, Mode=OneWay}" />
+                                        <Run Text="repos" />
+                                        <Run Text="  •  " />
+                                        <Run Text="{Binding Folders.Count, Mode=OneWay}" />
+                                        <Run Text="folders" />
+                                        <Run Text="  •  " />
+                                        <Run Text="{Binding Environments.Count, Mode=OneWay}" />
+                                        <Run Text="environments" />
+                                    </TextBlock>
 
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                        <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,12,0">
-                                            <Run Text="{Binding Repositories.Count, Mode=OneWay}" />
-                                            <Run Text="repos" />
-                                        </TextBlock>
-                                        <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,12,0">
-                                            <Run Text="{Binding Folders.Count, Mode=OneWay}" />
-                                            <Run Text="folders" />
-                                        </TextBlock>
-                                        <TextBlock Style="{StaticResource MetadataTextStyle}">
-                                            <Run Text="{Binding Environments.Count, Mode=OneWay}" />
-                                            <Run Text="environments" />
-                                        </TextBlock>
-                                    </StackPanel>
-
-                                    <StackPanel Orientation="Horizontal">
+                                    <!-- Actions -->
+                                    <WrapPanel Grid.Row="4" Orientation="Horizontal" Margin="0,0,-6,-6">
                                         <Button Content="Open Workspace"
                                                 Style="{StaticResource PrimaryButtonStyle}"
                                                 Command="{Binding DataContext.OpenWorkspaceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}"
-                                                Margin="0,0,6,0" />
+                                                Margin="0,0,6,6" />
                                         <Button Content="Edit"
                                                 Style="{StaticResource SecondaryButtonStyle}"
                                                 Command="{Binding DataContext.EditProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}"
-                                                Margin="0,0,6,0" />
+                                                Margin="0,0,6,6" />
                                         <Button Content="Scan"
                                                 Style="{StaticResource SecondaryButtonStyle}"
                                                 Command="{Binding DataContext.RediscoverProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}"
-                                                Margin="0,0,6,0" />
+                                                Margin="0,0,6,6" />
                                         <Button Content="Delete"
                                                 Style="{StaticResource DestructiveButtonStyle}"
                                                 Command="{Binding DataContext.DeleteProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}" />
-                                    </StackPanel>
-                                </StackPanel>
+                                                CommandParameter="{Binding}"
+                                                Margin="0,0,6,6" />
+                                    </WrapPanel>
+                                </Grid>
                             </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

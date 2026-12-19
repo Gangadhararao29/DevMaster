@@ -41,7 +41,8 @@ public static class MarkdownRenderer
             PagePadding = new Thickness(12),
             FontFamily = new FontFamily("Segoe UI"),
             FontSize = 14,
-            LineHeight = 22
+            LineHeight = 22,
+            Foreground = TryFindBrush("TextPrimaryBrush") ?? Brushes.Black
         };
 
         var outline = new List<MarkdownOutlineItem>();

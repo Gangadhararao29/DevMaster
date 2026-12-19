@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using DevMaster.Core.Enums;
 using DevMaster.Core.Interfaces;
 using Wpf.Ui.Tray.Controls;
@@ -49,7 +50,7 @@ public sealed class SystemTrayService : IDisposable
         _notifyIcon = new NotifyIcon
         {
             TooltipText = "DevMaster",
-            Icon = CreateCompassTrayIcon(),
+            Icon = LoadAppTrayIcon(),
             Menu = menu,
             MenuOnRightClick = true,
             FocusOnLeftClick = true
@@ -87,17 +88,34 @@ public sealed class SystemTrayService : IDisposable
             : "DevMaster";
     }
 
-    private static DrawingImage CreateCompassTrayIcon()
+    private static ImageSource LoadAppTrayIcon()
+    {
+        try
+        {
+            var frame = BitmapFrame.Create(
+                new Uri("pack://application:,,,/Assets/DevMaster.ico", UriKind.Absolute),
+                BitmapCreateOptions.PreservePixelFormat,
+                BitmapCacheOption.OnLoad);
+            frame.Freeze();
+            return frame;
+        }
+        catch
+        {
+            return CreateFallbackTrayIcon();
+        }
+    }
+
+    private static DrawingImage CreateFallbackTrayIcon()
     {
         var group = new DrawingGroup();
         group.Children.Add(new GeometryDrawing(
             new SolidColorBrush(Color.FromRgb(15, 118, 110)),
-            new Pen(Brushes.White, 1.5),
-            new EllipseGeometry(new Point(8, 8), 7, 7)));
+            new Pen(Brushes.White, 1.2),
+            new RectangleGeometry(new Rect(1, 1, 14, 14), 3, 3)));
         group.Children.Add(new GeometryDrawing(
-            Brushes.White,
             null,
-            Geometry.Parse("M 8,3 L 10.5,8 L 8,13 L 5.5,8 Z")));
+            new Pen(Brushes.White, 1.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round },
+            Geometry.Parse("M 4.5,5.5 L 7.5,8 L 4.5,10.5 M 8.5,10.5 L 11.5,10.5")));
         var img = new DrawingImage(group);
         img.Freeze();
         return img;

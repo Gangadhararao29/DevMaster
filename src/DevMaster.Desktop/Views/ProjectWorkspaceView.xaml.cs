@@ -25,6 +25,10 @@ public partial class ProjectWorkspaceView : UserControl
                 _subscribed = true;
                 vm.ReadmeRendered += OnReadmeRendered;
             }
+            if (vm.LatestRenderedDocument is not null)
+            {
+                MarkdownScrollViewer.Document = vm.LatestRenderedDocument;
+            }
             await vm.LoadActiveProjectCommand.ExecuteAsync(null);
         }
     }

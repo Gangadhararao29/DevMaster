@@ -53,6 +53,16 @@ public sealed partial class ProfilesViewModel : ObservableObject
 
     public bool IsCustomSelected => SelectedProfile is { IsBuiltIn: false };
 
+    public string ValidationBadgeText => ValidationReport?.Ready == true ? "Ready" : "Needs Setup";
+
+    public StatusTone ValidationBadgeTone => ValidationReport?.Ready == true ? StatusTone.Success : StatusTone.Warning;
+
+    partial void OnValidationReportChanged(ProfileValidationReport? value)
+    {
+        OnPropertyChanged(nameof(ValidationBadgeText));
+        OnPropertyChanged(nameof(ValidationBadgeTone));
+    }
+
     public ProfilesViewModel(
         IDevelopmentProfileService profileService,
         IToolScanner scanner,

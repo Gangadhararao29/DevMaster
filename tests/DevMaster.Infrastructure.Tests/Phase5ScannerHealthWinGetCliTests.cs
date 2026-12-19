@@ -94,6 +94,43 @@ public sealed class Phase5ScannerHealthWinGetCliTests : IDisposable
         Assert.Contains("sample-proj", stdout.ToString());
     }
 
+    [Fact]
+    public void PathResolver_IsWindowsStoreAliasStub_DoesNotFlagWinGetExe()
+    {
+        var wingetAlias = @"C:\Users\test\AppData\Local\Microsoft\WindowsApps\winget.exe";
+        Assert.False(PathResolver.IsWindowsStoreAliasStub(wingetAlias));
+    }
+
+    [Fact]
+    public void PathResolver_InspectPathEntries_DistinguishesMissingInvalidAndDuplicate()
+    {
+        var existingDir = _tempDir;
+        var missingDir = Path.Combine(_tempDir, "Tools", "NodeJS");
+        var issues = PathResolver.InspectPathEntries(
+        [
+            existingDir,
+            existingDir,               // Duplicate
+            missingDir,                // Missing (and inferred Node.js)
+            "%UNEXPANDED_VAR%\\bin",   // Invalid
+            "relative\\path"           // Invalid
+        ]);
+
+        Assert.Contains(issues, i => i.IssueType == "Duplicate PATH entry" && i.Location == existingDir);
+        Assert.Contains(issues, i => i.IssueType == "Missing directory" && i.Location == missingDir && i.AffectedTool == "Node.js");
+        Assert.Contains(issues, i => i.IssueType == "Invalid PATH entry" && i.Location.Contains("%UNEXPANDED_VAR%"));
+        Assert.Contains(issues, i => i.IssueType == "Invalid PATH entry" && i.Location == "relative\\path");
+    }
+
+    [Fact]
+    public async Task WinGetLocator_InspectAsync_DetectsWorkingWinGetOnThisMachine()
+    {
+        var info = await WinGetLocator.InspectAsync();
+        Assert.Equal(WinGetState.Working, info.State);
+        Assert.False(string.IsNullOrWhiteSpace(info.ExecutablePath));
+        Assert.False(string.IsNullOrWhiteSpace(info.Version));
+        Assert.Equal(0, info.ExitCode);
+    }
+
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();

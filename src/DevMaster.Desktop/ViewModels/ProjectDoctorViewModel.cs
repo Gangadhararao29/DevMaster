@@ -43,8 +43,10 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     public ObservableCollection<VulnerabilityFinding> Vulnerabilities { get; } = [];
     public ObservableCollection<DependencyExecutionAction> ExecutionActions { get; } = [];
 
+    public bool CanAnalyze => !IsAnalyzing;
     public bool HasAnalysis => AnalysisReport is not null;
     public bool HasDependencies => DependencyReport is not null;
+    public bool HasNoRequirements => HasAnalysis && !IsAnalyzing && RequirementChecks.Count == 0;
     public bool CanFixMismatches => AnalysisReport is { Ready: false };
 
     public ProjectDoctorViewModel(
@@ -85,6 +87,12 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
         {
             TargetFolder = value.RootPath;
         }
+    }
+
+    partial void OnIsAnalyzingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanAnalyze));
+        OnPropertyChanged(nameof(HasNoRequirements));
     }
 
     partial void OnDependencySearchQueryChanged(string value) => ApplyDependencyFilter();
@@ -144,6 +152,8 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
         var version = Interlocked.Increment(ref _analysisVersion);
 
         IsAnalyzing = true;
+        StatusHeadline = "Analyzing project requirements, manifests, and dependencies...";
+        HeadlineTone = StatusTone.Info;
         try
         {
             var scan = await _scanner.ScanAllAsync(forceRefresh: false, offline: OfflineMode, ct);
@@ -154,6 +164,8 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
 
             RequirementChecks.Clear();
             foreach (var r in analysis.Checks) RequirementChecks.Add(r);
+            OnPropertyChanged(nameof(HasAnalysis));
+            OnPropertyChanged(nameof(HasNoRequirements));
 
             await _store.InsertScanHistoryAsync(new ScanHistoryEntry(
                 Id: $"chk-proj-{Guid.NewGuid():N}"[..18],

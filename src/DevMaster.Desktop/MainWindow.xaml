@@ -5,10 +5,11 @@
                  xmlns:controls="clr-namespace:DevMaster.Desktop.Controls"
                  xmlns:enums="clr-namespace:DevMaster.Core.Enums;assembly=DevMaster.Core"
                  Title="DevMaster"
+                 Icon="pack://application:,,,/Assets/DevMaster.ico"
                  Width="1400"
                  Height="900"
-                 MinWidth="1050"
-                 MinHeight="700"
+                 MinWidth="860"
+                 MinHeight="580"
                  WindowStartupLocation="CenterScreen"
                  Background="{DynamicResource AppBackgroundBrush}"
                  ExtendsContentIntoTitleBar="True"
@@ -23,7 +24,8 @@
         </Grid.RowDefinitions>
 
         <!-- Top Shell Header / TitleBar -->
-        <Border Grid.Row="0"
+        <Border x:Name="TitleBarRegion"
+                Grid.Row="0"
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                 BorderThickness="0,0,0,1">
@@ -37,15 +39,18 @@
 
                 <!-- Left App Branding & Collapse Toggle -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,12,0">
-                    <Button Style="{StaticResource SubtleIconButtonStyle}"
+                    <Button x:Name="NavToggleButton"
+                            Style="{StaticResource SubtleIconButtonStyle}"
                             Command="{Binding ToggleNavigationCommand}"
-                            ToolTip="Toggle navigation sidebar"
+                            ToolTip="Expand or collapse navigation sidebar"
                             Margin="0,0,8,0">
                         <ui:SymbolIcon Symbol="Navigation20" FontSize="16" />
                     </Button>
-                    <Border Width="22" Height="22" CornerRadius="5" Background="{DynamicResource AccentBrush}" Margin="0,0,8,0">
-                        <ui:SymbolIcon Symbol="CompassNorthwest20" FontSize="13" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    <Image Source="pack://application:,,,/Assets/DevMaster.ico"
+                           Width="22"
+                           Height="22"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Margin="0,0,8,0" />
                     <TextBlock Text="DevMaster"
                                FontSize="14"
                                FontWeight="SemiBold"
@@ -54,22 +59,24 @@
                 </StackPanel>
 
                 <!-- Global Search / Command Palette Trigger -->
-                <Button Grid.Column="1"
-                        HorizontalAlignment="Center"
-                        Width="380"
+                <Button x:Name="CommandPaletteButton"
+                        Grid.Column="1"
+                        HorizontalAlignment="Stretch"
+                        MaxWidth="380"
                         Height="30"
+                        Margin="12,0"
                         Command="{Binding OpenCommandPaletteCommand}"
                         Style="{StaticResource SecondaryButtonStyle}"
                         ToolTip="Open Command Palette (Ctrl+K)">
-                    <Grid Width="354">
+                    <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <ui:SymbolIcon Grid.Column="0" Symbol="Search20" FontSize="13" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,8,0" />
-                        <TextBlock Grid.Column="1" Text="Search projects, tools, or commands..." FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                        <Border Grid.Column="2" Style="{StaticResource PillBadgeBorderStyle}" Padding="5,1">
+                        <TextBlock Grid.Column="1" Text="Search projects, tools, or commands..." FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Border Grid.Column="2" Style="{StaticResource PillBadgeBorderStyle}" Padding="5,1" Margin="8,0,0,0">
                             <TextBlock Text="Ctrl+K" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
                         </Border>
                     </Grid>
@@ -149,7 +156,7 @@
                                                     <Border Padding="8"
                                                             Margin="0,0,0,6"
                                                             CornerRadius="6"
-                                                            Background="{DynamicResource SurfaceAltBrush}"
+                                                            Background="{DynamicResource SurfaceSecondaryBrush}"
                                                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                                                             BorderThickness="1">
                                                         <StackPanel>
@@ -185,7 +192,8 @@
                         </Border>
                     </Popup>
 
-                    <Button Style="{StaticResource SubtleIconButtonStyle}"
+                    <Button x:Name="ThemeToggleButton"
+                            Style="{StaticResource SubtleIconButtonStyle}"
                             Command="{Binding ToggleThemeCommand}"
                             ToolTip="Toggle Light / Dark theme"
                             Margin="0,0,4,0">
@@ -194,7 +202,8 @@
                 </StackPanel>
 
                 <!-- Window Chrome Controls -->
-                <ui:TitleBar Grid.Column="3"
+                <ui:TitleBar x:Name="WindowTitleBar"
+                             Grid.Column="3"
                              ShowMaximize="True"
                              ShowMinimize="True"
                              ShowClose="True"
@@ -213,105 +222,140 @@
             <Border Grid.Column="0"
                     Background="{DynamicResource SidebarBackgroundBrush}"
                     BorderBrush="{DynamicResource BorderSubtleBrush}"
-                    BorderThickness="0,0,1,0"
-                    Visibility="{Binding IsNavigationCollapsed, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}">
+                    BorderThickness="0,0,1,0">
+                <Border.Resources>
+                    <Style x:Key="CollapsibleNavItemStyle" TargetType="RadioButton" BasedOn="{StaticResource NavItemButtonStyle}" />
+                    <Style x:Key="NavIconStyle" TargetType="ui:SymbolIcon">
+                        <Setter Property="FontSize" Value="19" />
+                        <Setter Property="Margin" Value="0,0,10,0" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsNavigationCollapsed}" Value="True">
+                                <Setter Property="Margin" Value="0" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                    <Style x:Key="NavLabelStyle" TargetType="TextBlock">
+                        <Setter Property="VerticalAlignment" Value="Center" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsNavigationCollapsed}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                    <Style x:Key="CollapsibleNavSectionHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource NavSectionHeaderStyle}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsNavigationCollapsed}" Value="True">
+                                <Setter Property="Visibility" Value="Hidden" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Resources>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,6,0,12">
                         <RadioButton GroupName="MainNav"
-                                     Style="{StaticResource NavItemButtonStyle}"
+                                     Style="{StaticResource CollapsibleNavItemStyle}"
                                      Command="{Binding NavigateCommand}"
                                      CommandParameter="{x:Static enums:NavigationPageKey.Overview}"
+                                     ToolTip="Overview"
                                      IsChecked="True"
                                      x:Name="NavOverview">
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Home20" FontSize="15" Margin="0,0,9,0" />
-                                <TextBlock Text="Overview" />
+                                <ui:SymbolIcon Symbol="Home20" Style="{StaticResource NavIconStyle}" />
+                                <TextBlock Text="Overview" Style="{StaticResource NavLabelStyle}" />
                             </StackPanel>
                         </RadioButton>
 
-                        <TextBlock Text="PROJECTS" Style="{StaticResource NavSectionHeaderStyle}" />
+                        <TextBlock Text="PROJECTS" Style="{StaticResource CollapsibleNavSectionHeaderStyle}" />
                         <RadioButton x:Name="NavWorkspaces"
                                      GroupName="MainNav"
-                                     Style="{StaticResource NavItemButtonStyle}"
+                                     Style="{StaticResource CollapsibleNavItemStyle}"
                                      Command="{Binding NavigateCommand}"
-                                     CommandParameter="{x:Static enums:NavigationPageKey.Workspaces}">
+                                     CommandParameter="{x:Static enums:NavigationPageKey.Workspaces}"
+                                     ToolTip="Workspaces">
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Folder20" FontSize="15" Margin="0,0,9,0" />
-                                <TextBlock Text="Workspaces" />
+                                <ui:SymbolIcon Symbol="Folder20" Style="{StaticResource NavIconStyle}" />
+                                <TextBlock Text="Workspaces" Style="{StaticResource NavLabelStyle}" />
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="NavActiveRuns"
                                      GroupName="MainNav"
-                                     Style="{StaticResource NavItemButtonStyle}"
+                                     Style="{StaticResource CollapsibleNavItemStyle}"
                                      Command="{Binding NavigateCommand}"
-                                     CommandParameter="{x:Static enums:NavigationPageKey.ActiveRuns}">
+                                     CommandParameter="{x:Static enums:NavigationPageKey.ActiveRuns}"
+                                     ToolTip="Active Runs">
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="WindowConsole20" FontSize="15" Margin="0,0,9,0" />
-                                <TextBlock Text="Active Runs" />
+                                <ui:SymbolIcon Symbol="WindowConsole20" Style="{StaticResource NavIconStyle}" />
+                                <TextBlock Text="Active Runs" Style="{StaticResource NavLabelStyle}" />
                             </StackPanel>
                         </RadioButton>
 
-                        <TextBlock Text="ENVIRONMENT" Style="{StaticResource NavSectionHeaderStyle}" />
+                        <TextBlock Text="ENVIRONMENT" Style="{StaticResource CollapsibleNavSectionHeaderStyle}" />
                         <RadioButton x:Name="NavSystemDoctor"
                                      GroupName="MainNav"
-                                     Style="{StaticResource NavItemButtonStyle}"
+                                     Style="{StaticResource CollapsibleNavItemStyle}"
                                      Command="{Binding NavigateCommand}"
-                                     CommandParameter="{x:Static enums:NavigationPageKey.SystemDoctor}">
+                                     CommandParameter="{x:Static enums:NavigationPageKey.SystemDoctor}"
+                                     ToolTip="System Doctor">
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Stethoscope20" FontSize="15" Margin="0,0,9,0" />
-                                <TextBlock Text="System Doctor" />
+                                <ui:SymbolIcon Symbol="Stethoscope20" Style="{StaticResource NavIconStyle}" />
+                                <TextBlock Text="System Doctor" Style="{StaticResource NavLabelStyle}" />
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="NavProjectDoctor"
                                      GroupName="MainNav"
-                                     Style="{StaticResource NavItemButtonStyle}"
+                                     Style="{StaticResource CollapsibleNavItemStyle}"
                                      Command="{Binding NavigateCommand}"
-                                     CommandParameter="{x:Static enums:NavigationPageKey.ProjectDoctor}">
+                                     CommandParameter="{x:Static enums:NavigationPageKey.ProjectDoctor}"
+                                     ToolTip="Project Doctor">
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="DocumentSearch20" FontSize="15" Margin="0,0,9,0" />
-                                <TextBlock Text="Project Doctor" />
+                                <ui:SymbolIcon Symbol="DocumentSearch20" Style="{StaticResource NavIconStyle}" />
+                                <TextBlock Text="Project Doctor" Style="{StaticResource NavLabelStyle}" />
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="NavSetupAssistant"
                                      GroupName="MainNav"
-                                     Style="{StaticResource NavItemButtonStyle}"
+                                     Style="{StaticResource CollapsibleNavItemStyle}"
                                      Command="{Binding NavigateCommand}"
-                                     CommandParameter="{x:Static enums:NavigationPageKey.SetupAssistant}">
+                                     CommandParameter="{x:Static enums:NavigationPageKey.SetupAssistant}"
+                                     ToolTip="Setup Assistant">
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Wrench20" FontSize="15" Margin="0,0,9,0" />
-                                <TextBlock Text="Setup Assistant" />
+                                <ui:SymbolIcon Symbol="Wrench20" Style="{StaticResource NavIconStyle}" />
+                                <TextBlock Text="Setup Assistant" Style="{StaticResource NavLabelStyle}" />
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="NavProfiles"
                                      GroupName="MainNav"
-                                     Style="{StaticResource NavItemButtonStyle}"
+                                     Style="{StaticResource CollapsibleNavItemStyle}"
                                      Command="{Binding NavigateCommand}"
-                                     CommandParameter="{x:Static enums:NavigationPageKey.Profiles}">
+                                     CommandParameter="{x:Static enums:NavigationPageKey.Profiles}"
+                                     ToolTip="Profiles">
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="PeopleCommunity20" FontSize="15" Margin="0,0,9,0" />
-                                <TextBlock Text="Profiles" />
+                                <ui:SymbolIcon Symbol="PeopleCommunity20" Style="{StaticResource NavIconStyle}" />
+                                <TextBlock Text="Profiles" Style="{StaticResource NavLabelStyle}" />
                             </StackPanel>
                         </RadioButton>
 
-                        <TextBlock Text="ACTIVITY" Style="{StaticResource NavSectionHeaderStyle}" />
+                        <TextBlock Text="ACTIVITY" Style="{StaticResource CollapsibleNavSectionHeaderStyle}" />
                         <RadioButton x:Name="NavHistory"
                                      GroupName="MainNav"
-                                     Style="{StaticResource NavItemButtonStyle}"
+                                     Style="{StaticResource CollapsibleNavItemStyle}"
                                      Command="{Binding NavigateCommand}"
-                                     CommandParameter="{x:Static enums:NavigationPageKey.History}">
+                                     CommandParameter="{x:Static enums:NavigationPageKey.History}"
+                                     ToolTip="History">
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="History20" FontSize="15" Margin="0,0,9,0" />
-                                <TextBlock Text="History" />
+                                <ui:SymbolIcon Symbol="History20" Style="{StaticResource NavIconStyle}" />
+                                <TextBlock Text="History" Style="{StaticResource NavLabelStyle}" />
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="NavReports"
                                      GroupName="MainNav"
-                                     Style="{StaticResource NavItemButtonStyle}"
+                                     Style="{StaticResource CollapsibleNavItemStyle}"
                                      Command="{Binding NavigateCommand}"
-                                     CommandParameter="{x:Static enums:NavigationPageKey.Reports}">
+                                     CommandParameter="{x:Static enums:NavigationPageKey.Reports}"
+                                     ToolTip="Reports">
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="DocumentText20" FontSize="15" Margin="0,0,9,0" />
-                                <TextBlock Text="Reports" />
+                                <ui:SymbolIcon Symbol="DocumentText20" Style="{StaticResource NavIconStyle}" />
+                                <TextBlock Text="Reports" Style="{StaticResource NavLabelStyle}" />
                             </StackPanel>
                         </RadioButton>
 
@@ -319,12 +363,13 @@
 
                         <RadioButton x:Name="NavSettings"
                                      GroupName="MainNav"
-                                     Style="{StaticResource NavItemButtonStyle}"
+                                     Style="{StaticResource CollapsibleNavItemStyle}"
                                      Command="{Binding NavigateCommand}"
-                                     CommandParameter="{x:Static enums:NavigationPageKey.Settings}">
+                                     CommandParameter="{x:Static enums:NavigationPageKey.Settings}"
+                                     ToolTip="Settings">
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Settings20" FontSize="15" Margin="0,0,9,0" />
-                                <TextBlock Text="Settings" />
+                                <ui:SymbolIcon Symbol="Settings20" Style="{StaticResource NavIconStyle}" />
+                                <TextBlock Text="Settings" Style="{StaticResource NavLabelStyle}" />
                             </StackPanel>
                         </RadioButton>
                     </StackPanel>

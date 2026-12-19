@@ -33,21 +33,72 @@ public sealed class WinGetActionExecutor : IWinGetActionExecutor
             return new PackageAvailabilityResult(winGetPackageId, false, "None", null, "WinGet package ID is empty.");
         }
 
-        // Try winget.exe show (safe ArgumentList)
-        var wingetExe = LaunchToolDetector.FindOnPath("winget.exe");
-        if (!string.IsNullOrWhiteSpace(wingetExe))
+        var wingetInfo = await WinGetLocator.InspectAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (wingetInfo.State == WinGetState.Working && !string.IsNullOrWhiteSpace(wingetInfo.ExecutablePath))
         {
-            var res = await RunCommandAsync(wingetExe, ["show", "--id", winGetPackageId, "--exact", "--accept-source-agreements"], cancellationToken)
+            var res = await RunCommandAsync(
+                    wingetInfo.ExecutablePath,
+                    ["show", "--id", winGetPackageId, "--exact", "--accept-source-agreements"],
+                    cancellationToken)
                 .ConfigureAwait(false);
+
             if (res.ExitCode == 0)
             {
                 var ver = SemverMatcher.ExtractFirstVersion(res.Stdout);
-                return new PackageAvailabilityResult(winGetPackageId, true, "winget.exe", ver, $"Package '{winGetPackageId}' found on WinGet.");
+                return new PackageAvailabilityResult(
+                    winGetPackageId,
+                    true,
+                    $"winget.exe ({wingetInfo.Version ?? "detected"})",
+                    ver,
+                    $"Package '{winGetPackageId}' found on WinGet.");
             }
-            return new PackageAvailabilityResult(winGetPackageId, false, "winget.exe", null, $"Package '{winGetPackageId}' lookup returned exit code {res.ExitCode}.");
+
+            // Fallback to explicit winget community source if default/msstore source failed
+            var combined = $"{res.Stdout}\n{res.Stderr}";
+            if (IsSourceError(combined))
+            {
+                var retry = await RunCommandAsync(
+                        wingetInfo.ExecutablePath,
+                        ["show", "--id", winGetPackageId, "--exact", "--source", "winget", "--accept-source-agreements"],
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                if (retry.ExitCode == 0)
+                {
+                    var ver = SemverMatcher.ExtractFirstVersion(retry.Stdout);
+                    return new PackageAvailabilityResult(
+                        winGetPackageId,
+                        true,
+                        "winget.exe (source: winget)",
+                        ver,
+                        $"Package '{winGetPackageId}' found on WinGet ('winget' source).");
+                }
+            }
+
+            var detail = FirstNonEmptyLine(res.Stderr, res.Stdout);
+            return new PackageAvailabilityResult(
+                winGetPackageId,
+                false,
+                wingetInfo.ExecutablePath,
+                null,
+                $"WinGet lookup failed (exit code {res.ExitCode}): {(string.IsNullOrWhiteSpace(detail) ? "package or source unavailable" : detail)}");
         }
 
-        return new PackageAvailabilityResult(winGetPackageId, false, "Unavailable", null, "winget.exe was not found on this machine.");
+        if (wingetInfo.HasWinGetClientModule)
+        {
+            return new PackageAvailabilityResult(
+                winGetPackageId,
+                true,
+                "Microsoft.WinGet.Client",
+                null,
+                $"Microsoft.WinGet.Client is available (winget.exe state: {wingetInfo.State}).");
+        }
+
+        return new PackageAvailabilityResult(
+            winGetPackageId,
+            false,
+            wingetInfo.State.ToString(),
+            null,
+            wingetInfo.Summary);
     }
 
     public async Task<PlanAction> ExecuteActionAsync(
@@ -84,9 +135,8 @@ public sealed class WinGetActionExecutor : IWinGetActionExecutor
         }
         else if (action.Command.Runner == "winget")
         {
-            // Decision #3: Prefer Microsoft.WinGet.Client -Mode Silent if installed, else controlled winget.exe CLI fallback
-            var hasWinGetModule = await IsWinGetClientModuleInstalledAsync(cancellationToken).ConfigureAwait(false);
-            if (hasWinGetModule)
+            var wingetInfo = await WinGetLocator.InspectAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (wingetInfo.HasWinGetClientModule)
             {
                 var cmdlet = action.ActionKind == "update" ? "Update-WinGetPackage" : "Install-WinGetPackage";
                 var psArgs = BuildSafeWinGetModuleScript(cmdlet, action.WinGetPackageId, action.TargetVersion);
@@ -95,24 +145,36 @@ public sealed class WinGetActionExecutor : IWinGetActionExecutor
                     ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
                 var res = await RunCommandAsync(pwshExe, psArgs, cancellationToken).ConfigureAwait(false);
                 AppendOutputLogs(action.Logs, res.Stdout, res.Stderr);
+                action.Logs.Add($"Microsoft.WinGet.Client exit code: {res.ExitCode}");
+                executed = true;
+                succeeded = res.ExitCode == 0;
+            }
+            else if (wingetInfo.State == WinGetState.Working && !string.IsNullOrWhiteSpace(wingetInfo.ExecutablePath))
+            {
+                action.Logs.Add($"Using winget.exe ({wingetInfo.Version ?? "detected"}) at '{wingetInfo.ExecutablePath}': winget {string.Join(' ', action.Command.Args)}");
+                var res = await RunCommandAsync(wingetInfo.ExecutablePath, action.Command.Args, cancellationToken).ConfigureAwait(false);
+                AppendOutputLogs(action.Logs, res.Stdout, res.Stderr);
+                action.Logs.Add($"winget.exe exit code: {res.ExitCode}");
+
+                // Retry with explicit --source winget if default/msstore source failed
+                if (res.ExitCode != 0 && IsSourceError($"{res.Stdout}\n{res.Stderr}") &&
+                    !action.Command.Args.Contains("--source", StringComparer.OrdinalIgnoreCase))
+                {
+                    var retryArgs = action.Command.Args.Concat(["--source", "winget"]).ToList();
+                    action.Logs.Add($"Default source failed; retrying with explicit '--source winget'...");
+                    res = await RunCommandAsync(wingetInfo.ExecutablePath, retryArgs, cancellationToken).ConfigureAwait(false);
+                    AppendOutputLogs(action.Logs, res.Stdout, res.Stderr);
+                    action.Logs.Add($"winget.exe retry exit code: {res.ExitCode}");
+                }
+
                 executed = true;
                 succeeded = res.ExitCode == 0;
             }
             else
             {
-                var wingetExe = LaunchToolDetector.FindOnPath("winget.exe");
-                if (string.IsNullOrWhiteSpace(wingetExe))
-                {
-                    action.Logs.Add("Neither Microsoft.WinGet.Client nor winget.exe was found on this workstation.");
-                    action.Status = PlanActionStatus.Failed;
-                    return action;
-                }
-
-                action.Logs.Add($"Microsoft.WinGet.Client module not detected; using winget.exe CLI fallback: winget {string.Join(' ', action.Command.Args)}");
-                var res = await RunCommandAsync(wingetExe, action.Command.Args, cancellationToken).ConfigureAwait(false);
-                AppendOutputLogs(action.Logs, res.Stdout, res.Stderr);
-                executed = true;
-                succeeded = res.ExitCode == 0;
+                action.Logs.Add($"WinGet unavailable ({wingetInfo.State}): {wingetInfo.Summary}");
+                action.Status = PlanActionStatus.Failed;
+                return action;
             }
         }
 
@@ -151,26 +213,6 @@ public sealed class WinGetActionExecutor : IWinGetActionExecutor
         return action;
     }
 
-    private static async Task<bool> IsWinGetClientModuleInstalledAsync(CancellationToken ct)
-    {
-        try
-        {
-            var pwsh = LaunchToolDetector.FindOnPath("pwsh.exe")
-                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
-            if (!File.Exists(pwsh)) return false;
-
-            var res = await RunCommandAsync(
-                pwsh,
-                ["-NoProfile", "-NonInteractive", "-Command", "if (Get-Module -ListAvailable -Name Microsoft.WinGet.Client) { exit 0 } else { exit 1 }"],
-                ct).ConfigureAwait(false);
-            return res.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     private static IReadOnlyList<string> BuildSafeWinGetModuleScript(string cmdlet, string packageId, string targetVersion)
     {
         // Strictly quote validated package ID and exact version if provided
@@ -194,6 +236,28 @@ public sealed class WinGetActionExecutor : IWinGetActionExecutor
         {
             logs.AddRange(stderr.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).TakeLast(20));
         }
+    }
+
+    private static bool IsSourceError(string output)
+    {
+        if (string.IsNullOrWhiteSpace(output)) return false;
+        return output.Contains("Failed when searching source", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("msstore", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("0x8a15000f", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("source", StringComparison.OrdinalIgnoreCase) && output.Contains("error", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string FirstNonEmptyLine(params string?[] texts)
+    {
+        foreach (var text in texts)
+        {
+            if (string.IsNullOrWhiteSpace(text)) continue;
+            var line = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(l => l.Trim())
+                .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l));
+            if (line is not null) return line;
+        }
+        return string.Empty;
     }
 
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunCommandAsync(

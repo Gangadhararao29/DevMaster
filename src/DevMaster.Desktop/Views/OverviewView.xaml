@@ -8,7 +8,7 @@
                                  Description="Unified developer command center: workstation health, managed projects, active runs, and recent activity.">
                 <controls:PageHeader.ActionsContent>
                     <StackPanel Orientation="Horizontal">
-                        <Button Content="+ New Project Wizard"
+                        <Button Content="+ Add Project"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Command="{Binding CreateProjectWizardCommand}"
                                 Margin="0,0,8,0" />
@@ -71,7 +71,7 @@
                                           Margin="0,0,0,12">
                         <WrapPanel Orientation="Horizontal">
                             <Button Content="Open Workspaces" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenWorkspacesCommand}" Margin="0,0,8,8" />
-                            <Button Content="Load Sample Project" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding LoadSampleProjectCommand}" Margin="0,0,8,8" />
+                            <Button Content="Load Sample Project" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding LoadSampleProjectCommand}" Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}" Margin="0,0,8,8" />
                             <Button Content="System Doctor" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenSystemDoctorCommand}" Margin="0,0,8,8" />
                             <Button Content="Project Doctor" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenProjectDoctorCommand}" Margin="0,0,8,8" />
                             <Button Content="Setup Assistant" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenSetupAssistantCommand}" Margin="0,0,8,8" />
@@ -117,7 +117,7 @@
                                           Subtitle="Launch workspace or analyze project requirements"
                                           Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Text="No projects configured yet. Open Workspaces or click + New Project Wizard."
+                            <TextBlock Text="No projects configured yet. Open Workspaces or click + Add Project."
                                        Style="{StaticResource PageDescriptionTextStyle}"
                                        Visibility="{Binding HasRecentProjects, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}" />
                             <ItemsControl ItemsSource="{Binding RecentProjects}">
@@ -142,7 +142,14 @@
                                                 </StackPanel>
                                                 <StackPanel>
                                                     <TextBlock Text="{Binding Name}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
-                                                    <TextBlock Text="{Binding RootPath}" Style="{StaticResource MetadataTextStyle}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Style="{StaticResource MetadataTextStyle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding RootPath}">
+                                                        <TextBlock.Text>
+                                                            <MultiBinding Converter="{StaticResource WorkspacePathDisplayConverter}">
+                                                                <Binding Path="RootPath" />
+                                                                <Binding Path="DataContext.WorkspaceRootPath" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                            </MultiBinding>
+                                                        </TextBlock.Text>
+                                                    </TextBlock>
                                                 </StackPanel>
                                             </DockPanel>
                                         </Border>

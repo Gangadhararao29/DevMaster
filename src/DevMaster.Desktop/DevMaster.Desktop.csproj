@@ -6,6 +6,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>DevMaster</AssemblyName>
     <RootNamespace>DevMaster.Desktop</RootNamespace>
+    <ApplicationIcon>Assets\DevMaster.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -27,6 +28,10 @@
 
   <ItemGroup>
     <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\DevMaster.ico" />
   </ItemGroup>
 
   <ItemGroup>
