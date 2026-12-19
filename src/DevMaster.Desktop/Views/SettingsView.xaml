@@ -132,11 +132,11 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Import, Export & Legacy Migration -->
+                    <!-- Import & Export -->
                     <Border Style="{StaticResource SurfaceCardStyle}"
                             Visibility="{Binding IsStorageCategory, Converter={StaticResource BoolVisibilityConverter}}">
                         <StackPanel>
-                            <TextBlock Text="Storage, Backup &amp; Legacy Migration" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,10" />
+                            <TextBlock Text="Storage &amp; Backup" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,10" />
                             <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,4" TextWrapping="Wrap">
                                 <Run Text="Data Directory: " FontWeight="SemiBold" /><Run Text="{Binding DataDirectory, Mode=OneWay}" />
                             </TextBlock>
@@ -146,8 +146,6 @@
 
                             <WrapPanel>
                                 <Button Content="Import Config JSON..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ImportConfigJsonCommand}" Margin="0,0,8,6" />
-                                <Button Content="Import Legacy DevCompass Folder..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ImportLegacyDevCompassFolderCommand}" Margin="0,0,8,6" />
-                                <Button Content="Import Legacy Dev Doctor DB..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ImportLegacyDevDoctorDatabaseCommand}" Margin="0,0,8,6" />
                                 <Button Content="Export Sanitized Config JSON..." Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ExportSanitizedConfigCommand}" Margin="0,0,8,6" />
                             </WrapPanel>
 

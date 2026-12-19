@@ -19,7 +19,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IProjectDiscoveryService _discoveryService;
     private readonly ILaunchToolDetector _toolDetector;
     private readonly IConfigTransferService _transferService;
-    private readonly ILegacyMigrationService _legacyMigration;
     private readonly IDiagnosticsService _diagnosticsService;
     private readonly IFilePicker _filePicker;
     private readonly IFolderPicker _folderPicker;
@@ -76,7 +75,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         IProjectDiscoveryService discoveryService,
         ILaunchToolDetector toolDetector,
         IConfigTransferService transferService,
-        ILegacyMigrationService legacyMigration,
         IDiagnosticsService diagnosticsService,
         IFilePicker filePicker,
         IFolderPicker folderPicker,
@@ -93,7 +91,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         _discoveryService = discoveryService;
         _toolDetector = toolDetector;
         _transferService = transferService;
-        _legacyMigration = legacyMigration;
         _diagnosticsService = diagnosticsService;
         _filePicker = filePicker;
         _folderPicker = folderPicker;
@@ -405,51 +402,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             ImportStatusMessage = ex.Message;
             _notifications.Notify("Import error", ex.Message, StatusTone.Danger);
-        }
-    }
-
-    [RelayCommand]
-    public async Task ImportLegacyDevCompassFolderAsync()
-    {
-        var folder = await _folderPicker.PickFolderAsync();
-        if (string.IsNullOrWhiteSpace(folder)) return;
-
-        try
-        {
-            var report = await _legacyMigration.ImportFromDevCompassDirectoryAsync(folder, dryRun: false);
-            _session.NotifyProjectsCatalogChanged();
-            ImportStatusMessage =
-                $"Legacy DevCompass import: {report.ProjectsImported} projects, {report.ToolOverridesImported} tool overrides.";
-            _notifications.Notify("Legacy import complete", ImportStatusMessage, StatusTone.Success);
-            await RefreshAsync();
-        }
-        catch (Exception ex)
-        {
-            ImportStatusMessage = ex.Message;
-            _notifications.Notify("Legacy import error", ex.Message, StatusTone.Danger);
-        }
-    }
-
-    [RelayCommand]
-    public async Task ImportLegacyDevDoctorDatabaseAsync()
-    {
-        var dbPath = await _filePicker.PickOpenFileAsync(
-            "Select Legacy Dev Doctor SQLite Database",
-            "SQLite Databases (*.db;*.sqlite;*.sqlite3)|*.db;*.sqlite;*.sqlite3|All Files (*.*)|*.*");
-        if (string.IsNullOrWhiteSpace(dbPath)) return;
-
-        try
-        {
-            var report = await _legacyMigration.ImportFromDevDoctorDatabaseAsync(dbPath, dryRun: false);
-            ImportStatusMessage =
-                $"Legacy Dev Doctor DB import: {report.HistoryEntriesImported} scans, {report.InstallationsImported} installs, {report.ProfilesImported} profiles.";
-            _notifications.Notify("Legacy DB imported", ImportStatusMessage, StatusTone.Success);
-            await RefreshAsync();
-        }
-        catch (Exception ex)
-        {
-            ImportStatusMessage = ex.Message;
-            _notifications.Notify("Legacy DB import error", ex.Message, StatusTone.Danger);
         }
     }
 

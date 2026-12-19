@@ -58,7 +58,6 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IDesktopSettingsService, DesktopSettingsService>();
         services.AddSingleton<IDevMasterStore, DevMasterSqliteStore>();
         services.AddSingleton<IConfigTransferService, ConfigTransferService>();
-        services.AddSingleton<ILegacyMigrationService, LegacyMigrationService>();
 
         services.AddSingleton<IProjectDiscoveryService, ProjectDiscoveryService>();
         services.AddSingleton<IRepositoryReadmeService, RepositoryReadmeService>();

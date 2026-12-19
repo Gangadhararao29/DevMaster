@@ -304,67 +304,22 @@ public sealed class Phase1ReliabilityTests
     }
 
     [Fact]
-    public async Task LegacyMigrationService_DevCompassImport_IsTransactionalAndIdempotent()
+    public async Task RunInTransactionAsync_RollsBackOnFailure()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"devmaster-mig-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-        try
+        using var store = new DevMasterSqliteStore(":memory:");
+        await store.CreateProjectAsync(new ProjectRecord { Id = "app-portal", Name = "PortalApp" });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
-            var configJson = """
-                {
-                  "schemaVersion": 1,
-                  "revision": 1,
-                  "applications": [
-                    {
-                      "id": "app-portal",
-                      "name": "PortalApp",
-                      "rootPath": "",
-                      "repositories": [
-                        { "id": "repo-web", "name": "WebRepo", "localPath": "", "kind": "UI" }
-                      ],
-                      "folders": [],
-                      "environments": []
-                    }
-                  ]
-                }
-                """;
-            await File.WriteAllTextAsync(Path.Combine(tempDir, "config.json"), configJson);
-
-            using var store = new DevMasterSqliteStore(":memory:");
-            var migration = new LegacyMigrationService(store);
-
-            var first = await migration.ImportFromDevCompassDirectoryAsync(tempDir);
-            Assert.True(first.Succeeded);
-            Assert.Equal(1, first.ProjectsImported);
-            Assert.Equal(0, first.ProjectsUpdated);
-
-            var second = await migration.ImportFromDevCompassDirectoryAsync(tempDir);
-            Assert.True(second.Succeeded);
-            Assert.Equal(0, second.ProjectsImported);
-            Assert.Equal(0, second.ProjectsUpdated);
-
-            var projects = await store.ListProjectsAsync();
-            Assert.Single(projects);
-            Assert.Equal(1, projects[0].Revision);
-
-            // Verify transaction rollback on failure leaves zero partial writes
-            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await store.RunInTransactionAsync(async ct =>
             {
-                await store.RunInTransactionAsync(async ct =>
-                {
-                    await store.CreateProjectAsync(new ProjectRecord { Id = "app-temp", Name = "TempProj" }, ct);
-                    throw new InvalidOperationException("Simulated failure midway through import");
-                });
+                await store.CreateProjectAsync(new ProjectRecord { Id = "app-temp", Name = "TempProj" }, ct);
+                throw new InvalidOperationException("Simulated failure midway through transaction");
             });
+        });
 
-            var afterRollback = await store.ListProjectsAsync();
-            Assert.Single(afterRollback);
-            Assert.DoesNotContain(afterRollback, p => p.Id == "app-temp");
-        }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-            try { Directory.Delete(tempDir, recursive: true); } catch { }
-        }
+        var afterRollback = await store.ListProjectsAsync();
+        Assert.Single(afterRollback);
+        Assert.DoesNotContain(afterRollback, p => p.Id == "app-temp");
     }
 }

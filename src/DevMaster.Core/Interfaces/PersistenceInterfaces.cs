@@ -83,9 +83,3 @@ public interface IConfigTransferService
     Task<LegacyImportReport> ApplyImportAsync(string rawJson, bool merge = false, CancellationToken cancellationToken = default);
     Task<string> ExportSanitizedConfigJsonAsync(CancellationToken cancellationToken = default);
 }
-
-public interface ILegacyMigrationService
-{
-    Task<LegacyImportReport> ImportFromDevCompassDirectoryAsync(string devCompassDir, bool dryRun = false, CancellationToken cancellationToken = default);
-    Task<LegacyImportReport> ImportFromDevDoctorDatabaseAsync(string sqliteDbPath, bool dryRun = false, CancellationToken cancellationToken = default);
-}
