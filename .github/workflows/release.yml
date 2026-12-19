@@ -1,0 +1,148 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: write
+
+concurrency:
+  group: master-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate version and changelog
+        id: release
+        shell: pwsh
+        run: |
+          $latestTag = git describe --tags --abbrev=0 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            $latestTag = ""
+          }
+
+          $range = if ($latestTag) { "$latestTag..HEAD" } else { "HEAD" }
+          $latestTagCommit = if ($latestTag) { git rev-list -n 1 $latestTag } else { "" }
+          $headCommit = git rev-parse HEAD
+
+          if ($latestTag -and $latestTagCommit -eq $headCommit) {
+            "should_release=false" >> $env:GITHUB_OUTPUT
+            Write-Host "HEAD is already tagged as $latestTag."
+            exit 0
+          }
+
+          if ($latestTag -match '^v?(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$') {
+            $major = [int]$Matches.major
+            $minor = [int]$Matches.minor
+            $patch = [int]$Matches.patch
+          } else {
+            $major = 1
+            $minor = 0
+            $patch = 0
+          }
+
+          $messages = git log $range --format='%B%n---COMMIT---'
+          $isMajor = $messages -join "`n" -match '(?m)^BREAKING CHANGE:|^[a-zA-Z]+(?:\([^)]*\))?!:'
+          $subjects = git log $range --format='%h%x09%s'
+          $isMinor = $subjects -match '(?i)^[a-f0-9]+\tfeat(?:\([^)]*\))?:'
+
+          if ($isMajor) {
+            $major++
+            $minor = 0
+            $patch = 0
+          } elseif ($isMinor) {
+            $minor++
+            $patch = 0
+          } else {
+            $patch++
+          }
+
+          $version = "$major.$minor.$patch"
+          $tag = "v$version"
+
+          $features = [System.Collections.Generic.List[string]]::new()
+          $fixes = [System.Collections.Generic.List[string]]::new()
+          $docs = [System.Collections.Generic.List[string]]::new()
+          $maintenance = [System.Collections.Generic.List[string]]::new()
+          $other = [System.Collections.Generic.List[string]]::new()
+
+          foreach ($entry in $subjects) {
+            if (-not $entry) { continue }
+            $hash, $subject = $entry -split "`t", 2
+            $clean = $subject
+            if ($clean -match '^(feat|fix|docs|chore|refactor|perf|test|build|ci)(?:\([^)]*\))?!?:\s*(.*)$') {
+              $clean = $Matches[2]
+            }
+            $line = "- $clean ($hash)"
+            switch -Regex ($subject) {
+              '^feat(?:\([^)]*\))?!?:' { $features.Add($line); break }
+              '^fix(?:\([^)]*\))?!?:' { $fixes.Add($line); break }
+              '^docs(?:\([^)]*\))?!?:' { $docs.Add($line); break }
+              '^(chore|refactor|perf|test|build|ci)(?:\([^)]*\))?!?:' { $maintenance.Add($line); break }
+              default { $other.Add($line) }
+            }
+          }
+
+          $notes = [System.Collections.Generic.List[string]]::new()
+          $notes.Add("## What's Changed")
+          $notes.Add("")
+          $sections = @(
+            @{ Title = "Features"; Items = $features },
+            @{ Title = "Bug Fixes"; Items = $fixes },
+            @{ Title = "Documentation"; Items = $docs },
+            @{ Title = "Maintenance"; Items = $maintenance },
+            @{ Title = "Other Changes"; Items = $other }
+          )
+          foreach ($section in $sections) {
+            if ($section.Items.Count -gt 0) {
+              $notes.Add("### $($section.Title)")
+              $notes.Add("")
+              foreach ($item in $section.Items) { $notes.Add($item) }
+              $notes.Add("")
+            }
+          }
+
+          $notesFile = Join-Path $env:RUNNER_TEMP "changelog.md"
+          [System.IO.File]::WriteAllText($notesFile, ($notes -join "`n").TrimEnd() + "`n", [System.Text.UTF8Encoding]::new($false))
+
+          "should_release=true" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "notes_file=$notesFile" >> $env:GITHUB_OUTPUT
+
+      - name: Setup .NET
+        if: steps.release.outputs.should_release == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build, test, and package
+        if: steps.release.outputs.should_release == 'true'
+        shell: pwsh
+        run: .\build.ps1 -Configuration Release -Runtime win-x64 -Version '${{ steps.release.outputs.version }}'
+
+      - name: Create GitHub release
+        if: steps.release.outputs.should_release == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+          TAG: ${{ steps.release.outputs.tag }}
+          NOTES_FILE: ${{ steps.release.outputs.notes_file }}
+        run: |
+          gh release create "$env:TAG" `
+            "artifacts\DevMaster-win-x64.zip" `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --target "$env:GITHUB_SHA" `
+            --title "DevMaster v$env:VERSION" `
+            --notes-file "$env:NOTES_FILE"

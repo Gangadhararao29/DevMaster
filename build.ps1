@@ -2,21 +2,23 @@
 param(
     [switch]$SkipTests,
     [string]$Runtime = "win-x64",
-    [string]$Configuration = "Release"
+    [string]$Configuration = "Release",
+    [string]$Version = "1.0.0"
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = $PSScriptRoot
 $PublishDir = Join-Path $RepoRoot "artifacts\publish\$Runtime"
 $ZipPath = Join-Path $RepoRoot "artifacts\DevMaster-$Runtime.zip"
+$VersionProperties = "-p:Version=$Version", "-p:AssemblyVersion=$Version.0", "-p:FileVersion=$Version.0", "-p:InformationalVersion=$Version"
 
 Push-Location $RepoRoot
 try {
     Write-Host "=== Restoring & Building DevMaster.sln ($Configuration) ===" -ForegroundColor Cyan
-    dotnet restore DevMaster.sln
+    dotnet restore DevMaster.sln @VersionProperties
     if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed." }
 
-    dotnet build DevMaster.sln -c $Configuration --no-restore
+    dotnet build DevMaster.sln -c $Configuration --no-restore @VersionProperties
     if ($LASTEXITCODE -ne 0) { throw "dotnet build failed." }
 
     if (-not $SkipTests) {
@@ -37,6 +39,7 @@ try {
         --self-contained true `
         -p:PublishSingleFile=false `
         -p:IncludeNativeLibrariesForSelfExtract=true `
+        @VersionProperties `
         -o $PublishDir
     if ($LASTEXITCODE -ne 0) { throw "Desktop publish failed." }
 
@@ -47,6 +50,7 @@ try {
         --self-contained true `
         -p:PublishSingleFile=false `
         -p:IncludeNativeLibrariesForSelfExtract=true `
+        @VersionProperties `
         -o $PublishDir
     if ($LASTEXITCODE -ne 0) { throw "CLI publish failed." }
 

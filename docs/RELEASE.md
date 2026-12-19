@@ -1,6 +1,14 @@
 # DevMaster — Manual Build & Release Guide
 
-DevMaster uses a manual build and self-contained Windows x64 release process (no GitHub Actions CI/CD).
+DevMaster uses a self-contained Windows x64 release process. Pushing a commit to `master` runs
+the GitHub Actions release workflow, creates a semantic version and changelog, and uploads
+`artifacts/DevMaster-win-x64.zip` to the GitHub Releases page.
+
+Versions are derived from conventional commit subjects since the previous `v` tag:
+
+- `feat:` increments the minor version.
+- `fix:` or an otherwise conventional/merged change increments the patch version.
+- Any `BREAKING CHANGE:` or `!:` commit increments the major version.
 
 ## Prerequisites
 
