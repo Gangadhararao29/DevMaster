@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -36,6 +38,8 @@ public static class MarkdownRenderer
         IRepositoryReadmeService? readmeService,
         CancellationToken cancellationToken = default)
     {
+        markdown = NormalizeSafeHtml(markdown);
+
         var doc = new FlowDocument
         {
             PagePadding = new Thickness(12),
@@ -369,18 +373,23 @@ public static class MarkdownRenderer
             using var ms = new MemoryStream(asset.Bytes);
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            bmp.DecodePixelWidth = 640;
             bmp.StreamSource = ms;
             bmp.EndInit();
             bmp.Freeze();
 
-            return new Image
+            var image = new Image
             {
                 Source = bmp,
                 MaxWidth = 640,
                 Stretch = Stretch.Uniform,
                 Margin = new Thickness(0, 6, 0, 6),
-                ToolTip = string.IsNullOrWhiteSpace(title) ? url : title
+                ToolTip = string.IsNullOrWhiteSpace(title) ? url : title,
+                CacheMode = new BitmapCache()
             };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.LowQuality);
+            return image;
         }
         catch
         {
@@ -399,6 +408,117 @@ public static class MarkdownRenderer
             else if (item is ContainerInline nested) parts.Add(ExtractPlainText(nested));
         }
         return string.Concat(parts).Trim();
+    }
+
+    private static string NormalizeSafeHtml(string? markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown))
+        {
+            return string.Empty;
+        }
+
+        var protectedCode = new List<string>();
+        var marker = $"DEVMASTER_CODE_{Guid.NewGuid():N}_";
+        string ProtectCode(Match match)
+        {
+            var token = $"{marker}{protectedCode.Count}_END";
+            protectedCode.Add(match.Value);
+            return token;
+        }
+
+        // HTML-like examples and entities inside Markdown code must remain literal.
+        var normalized = Regex.Replace(
+            markdown,
+            @"(?ms)^[ \t]{0,3}(`{3,}|~{3,})[^\r\n]*\r?\n.*?^[ \t]{0,3}\1[ \t]*$",
+            ProtectCode);
+        normalized = Regex.Replace(
+            normalized,
+            @"(?<!`)(`+)(?!`)(?:(?!\1).)*?(?<!`)\1(?!`)",
+            ProtectCode,
+            RegexOptions.Singleline);
+
+        normalized = Regex.Replace(normalized, @"<!--.*?-->", string.Empty, RegexOptions.Singleline);
+        normalized = Regex.Replace(
+            normalized,
+            @"(?is)<(script|style|iframe|object|embed)\b[^>]*>.*?</\1\s*>",
+            string.Empty);
+        normalized = Regex.Replace(normalized, @"(?i)</?(form|button)\b[^>]*>", string.Empty);
+
+        normalized = Regex.Replace(
+            normalized,
+            @"(?i)<h([1-6])\b[^>]*>(.*?)</h\1\s*>",
+            match => $"{new string('#', int.Parse(match.Groups[1].Value))} {match.Groups[2].Value}",
+            RegexOptions.Singleline);
+
+        normalized = Regex.Replace(
+            normalized,
+            @"(?i)<img\b([^>]*)>",
+            match =>
+            {
+                var attributes = match.Groups[1].Value;
+                var src = GetHtmlAttribute(attributes, "src");
+                if (string.IsNullOrWhiteSpace(src))
+                {
+                    return string.Empty;
+                }
+
+                var alt = GetHtmlAttribute(attributes, "alt");
+                return $"![{alt}]({src})";
+            },
+            RegexOptions.IgnoreCase);
+
+        normalized = Regex.Replace(
+            normalized,
+            @"(?is)<a\b[^>]*href\s*=\s*(?:""([^""]*)""|'([^']*)'|([^\s>]+))[^>]*>(.*?)</a\s*>",
+            match =>
+            {
+                var href = match.Groups[1].Success
+                    ? match.Groups[1].Value
+                    : match.Groups[2].Success
+                        ? match.Groups[2].Value
+                        : match.Groups[3].Value;
+                var text = Regex.Replace(match.Groups[4].Value, @"<[^>]+>", string.Empty);
+                text = WebUtility.HtmlDecode(text).Trim();
+                return string.IsNullOrWhiteSpace(text) ? string.Empty : $"[{text}]({href})";
+            });
+
+        normalized = Regex.Replace(
+            normalized,
+            @"(?i)<br\s*/?>|<hr\s*/?>",
+            Environment.NewLine);
+        normalized = Regex.Replace(
+            normalized,
+            @"(?i)</?\s*(?:div|p|section|article|header|footer|aside|main)\b[^>]*>",
+            Environment.NewLine + Environment.NewLine);
+        normalized = Regex.Replace(normalized, @"(?i)</?\s*(?:b|strong|i|em|u|span|sub|sup|code)\b[^>]*>", string.Empty);
+        normalized = Regex.Replace(normalized, @"<[^>]+>", string.Empty);
+        normalized = WebUtility.HtmlDecode(normalized);
+
+        normalized = Regex.Replace(normalized, @"\r\n|\r|\n", Environment.NewLine);
+        for (var i = 0; i < protectedCode.Count; i++)
+        {
+            normalized = normalized.Replace($"{marker}{i}_END", protectedCode[i], StringComparison.Ordinal);
+        }
+
+        return normalized;
+    }
+
+    private static string GetHtmlAttribute(string attributes, string name)
+    {
+        var match = Regex.Match(
+            attributes,
+            $@"(?i)\b{name}\s*=\s*(?:""([^""]*)""|'([^']*)'|([^\s>]+))");
+
+        if (!match.Success)
+        {
+            return string.Empty;
+        }
+
+        return match.Groups[1].Success
+            ? match.Groups[1].Value
+            : match.Groups[2].Success
+                ? match.Groups[2].Value
+                : match.Groups[3].Value;
     }
 
     private static Brush? TryFindBrush(string resourceKey) =>

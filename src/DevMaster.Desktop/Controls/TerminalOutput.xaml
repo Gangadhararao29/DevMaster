@@ -1,6 +1,7 @@
 <UserControl x:Class="DevMaster.Desktop.Controls.TerminalOutput"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:DevMaster.Desktop.Controls"
              x:Name="Root">
     <Border Background="{DynamicResource TerminalBackgroundBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -19,11 +20,10 @@
                     Padding="8,6">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBox x:Name="FilterBox"
-                                 Width="200"
-                                 Text="{Binding SearchQuery, ElementName=Root, UpdateSourceTrigger=PropertyChanged}"
-                                 Style="{StaticResource CompactTextBoxStyle}"
-                                 ToolTip="Filter console lines" />
+                        <controls:SearchBox Width="200"
+                                            Text="{Binding SearchQuery, ElementName=Root, UpdateSourceTrigger=PropertyChanged}"
+                                            Placeholder="Search terminal output..."
+                                            ToolTip="Filter console lines" />
                         <CheckBox Content="Auto-scroll"
                                   IsChecked="{Binding AutoScroll, ElementName=Root}"
                                   Foreground="{DynamicResource TextSecondaryBrush}"

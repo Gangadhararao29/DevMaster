@@ -18,7 +18,7 @@
                  Closing="OnWindowClosing">
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="46" />
+            <RowDefinition Height="48" />
             <RowDefinition Height="*" />
             <RowDefinition Height="28" />
         </Grid.RowDefinitions>
@@ -38,33 +38,50 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Left App Branding & Collapse Toggle -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,12,0">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,14,0">
                     <Button x:Name="NavToggleButton"
                             Style="{StaticResource SubtleIconButtonStyle}"
                             Command="{Binding ToggleNavigationCommand}"
                             ToolTip="Expand or collapse navigation sidebar"
-                            Margin="0,0,8,0">
-                        <ui:SymbolIcon Symbol="Navigation20" FontSize="16" />
+                            Margin="0,0,8,0"
+                            Width="36"
+                            Height="36">
+                        <ui:SymbolIcon Symbol="Navigation20" FontSize="18" />
                     </Button>
-                    <Image Source="pack://application:,,,/Assets/DevMaster.ico"
-                           Width="22"
-                           Height="22"
-                           RenderOptions.BitmapScalingMode="HighQuality"
-                           Margin="0,0,8,0" />
-                    <TextBlock Text="DevMaster"
-                               FontSize="14"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimaryBrush}"
-                               VerticalAlignment="Center" />
+                    <Border Width="34"
+                            Height="34"
+                            CornerRadius="9"
+                            Background="{DynamicResource AccentBrush}"
+                            BorderBrush="{DynamicResource AccentHoverBrush}"
+                            BorderThickness="1"
+                            Margin="0,0,9,0">
+                        <Image Source="pack://application:,,,/Assets/DevMaster.ico"
+                               Width="24"
+                               Height="24"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="DevMaster"
+                                   FontSize="15"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBlock Text="DEVELOPER WORKBENCH"
+                                   FontSize="8.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   Margin="0,1,0,0" />
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- Global Search / Command Palette Trigger -->
                 <Button x:Name="CommandPaletteButton"
                         Grid.Column="1"
                         HorizontalAlignment="Stretch"
-                        MaxWidth="380"
-                        Height="30"
-                        Margin="12,0"
+                        MaxWidth="520"
+                        Height="36"
+                        Margin="18,0"
+                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                        Padding="12,6"
                         Command="{Binding OpenCommandPaletteCommand}"
                         Style="{StaticResource SecondaryButtonStyle}"
                         ToolTip="Open Command Palette (Ctrl+K)">
@@ -74,10 +91,13 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <ui:SymbolIcon Grid.Column="0" Symbol="Search20" FontSize="13" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,8,0" />
-                        <TextBlock Grid.Column="1" Text="Search projects, tools, or commands..." FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                        <Border Grid.Column="2" Style="{StaticResource PillBadgeBorderStyle}" Padding="5,1" Margin="8,0,0,0">
-                            <TextBlock Text="Ctrl+K" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <ui:SymbolIcon Grid.Column="0" Symbol="Search20" FontSize="16" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,10,0" />
+                        <TextBlock Grid.Column="1" Text="Search projects, tools, or commands..." FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Border Grid.Column="2" Padding="7,2" Margin="8,0,0,0" CornerRadius="5"
+                                Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderStrongBrush}"
+                                BorderThickness="1">
+                            <TextBlock Text="Ctrl+K" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
                         </Border>
                     </Grid>
                 </Button>
@@ -88,15 +108,32 @@
                             Style="{StaticResource SubtleIconButtonStyle}"
                             Command="{Binding ToggleNotificationHistoryCommand}"
                             ToolTip="Notification history"
-                            Margin="0,0,4,0">
-                        <StackPanel Orientation="Horizontal">
-                            <ui:SymbolIcon Symbol="Alert20" FontSize="15" />
-                            <TextBlock Text="{Binding NotificationCount}"
-                                       FontSize="11"
-                                       Margin="4,0,0,0"
-                                       VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextMutedBrush}" />
-                        </StackPanel>
+                            Margin="0,0,4,0"
+                            Width="38"
+                            Height="36">
+                        <Grid>
+                            <ui:SymbolIcon Symbol="Alert20" FontSize="19" />
+                            <Border HorizontalAlignment="Right"
+                                    VerticalAlignment="Top"
+                                    MinWidth="16"
+                                    Height="16"
+                                    CornerRadius="8"
+                                    Margin="10,-6,-7,0"
+                                    Padding="3,0"
+                                    Background="{DynamicResource DangerBrush}"
+                                    BorderBrush="{DynamicResource SurfaceBrush}"
+                                    BorderThickness="1">
+                                <Border.Visibility>
+                                    <Binding Path="NotificationCount" Converter="{StaticResource CountVisibilityConverter}" />
+                                </Border.Visibility>
+                                <TextBlock Text="{Binding NotificationCount}"
+                                           FontSize="9"
+                                           FontWeight="Bold"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Foreground="White" />
+                            </Border>
+                        </Grid>
                     </Button>
 
                     <Popup IsOpen="{Binding IsNotificationHistoryOpen, Mode=TwoWay}"
@@ -196,8 +233,10 @@
                             Style="{StaticResource SubtleIconButtonStyle}"
                             Command="{Binding ToggleThemeCommand}"
                             ToolTip="Toggle Light / Dark theme"
-                            Margin="0,0,4,0">
-                        <ui:SymbolIcon Symbol="DarkTheme20" FontSize="15" />
+                            Margin="0,0,4,0"
+                            Width="38"
+                            Height="36">
+                        <ui:SymbolIcon Symbol="DarkTheme20" FontSize="19" />
                     </Button>
                 </StackPanel>
 
@@ -207,7 +246,7 @@
                              ShowMaximize="True"
                              ShowMinimize="True"
                              ShowClose="True"
-                             Height="46" />
+                             Height="48" />
             </Grid>
         </Border>
 

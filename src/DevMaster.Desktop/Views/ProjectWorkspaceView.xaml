@@ -14,9 +14,9 @@
                              Description="{Binding Project.Description, FallbackValue='Inspect repositories, README docs, launch tools, and environment resources.'}">
             <controls:PageHeader.ActionsContent>
                 <StackPanel Orientation="Horizontal">
-                    <Button Content="All Workspaces"
+                    <Button Content="Scan"
                             Style="{StaticResource SecondaryButtonStyle}"
-                            Command="{Binding BackToWorkspacesCommand}"
+                            Command="{Binding ScanProjectCommand}"
                             Margin="0,0,6,0" />
                     <Button Content="Open Root"
                             Style="{StaticResource SecondaryButtonStyle}"
@@ -25,6 +25,10 @@
                     <Button Content="Edit Project"
                             Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding OpenProjectEditorCommand}"
+                            Margin="0,0,6,0" />
+                    <Button Content="All Workspaces"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding BackToWorkspacesCommand}"
                             Margin="0,0,6,0" />
                     <Button Content="Project Doctor"
                             Style="{StaticResource PrimaryButtonStyle}"
@@ -53,7 +57,9 @@
             </Grid.ColumnDefinitions>
 
             <!-- LEFT COLUMN: Repositories, Folders & Runnable Targets -->
-            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Grid.Column="0"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,0,12"
                             Visibility="{Binding GlobalJsonDiagnostic, Converter={StaticResource NullVisibilityConverter}}">
@@ -63,16 +69,51 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,0,12">
+                    <Border Style="{StaticResource SurfaceCardStyle}"
+                            Padding="10,8"
+                            Margin="0,0,0,8">
                         <StackPanel>
-                            <TextBlock Text="Repositories" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
+                            <TextBlock Text="Repositories" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,6" />
                             <ListBox ItemsSource="{Binding Project.Repositories}"
                                      SelectedItem="{Binding SelectedRepository, Mode=TwoWay}"
                                      BorderThickness="0"
-                                     Background="Transparent">
+                                     Background="Transparent"
+                                     HorizontalContentAlignment="Stretch"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="Margin" Value="0" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="BorderThickness" Value="0" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter Property="Background" Value="Transparent" />
+                                                <Setter Property="BorderBrush" Value="Transparent" />
+                                            </Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="Transparent" />
+                                                <Setter Property="BorderBrush" Value="Transparent" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                                        <Border Margin="0">
+                                            <Border.Style>
+                                                <Style TargetType="Border" BasedOn="{StaticResource CompactCardStyle}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsSelected}"
+                                                                     Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource AccentSoftBackgroundBrush}" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
                                             <StackPanel>
                                                 <DockPanel Margin="0,0,0,4">
                                                     <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding Ide}" Tone="Info" />
@@ -213,6 +254,15 @@
                                             <Setter Property="Foreground" Value="White" />
                                             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                         </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsReadmePanelActive}" Value="True" />
+                                            <Condition Binding="{Binding RelativeSource={RelativeSource Self}, Path=IsMouseOver}" Value="True" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+                                        <Setter Property="Foreground" Value="White" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
+                                    </MultiDataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Button.Style>
@@ -229,6 +279,15 @@
                                             <Setter Property="Foreground" Value="White" />
                                             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                         </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsEnvironmentsPanelActive}" Value="True" />
+                                            <Condition Binding="{Binding RelativeSource={RelativeSource Self}, Path=IsMouseOver}" Value="True" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+                                        <Setter Property="Foreground" Value="White" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
+                                    </MultiDataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Button.Style>
@@ -287,6 +346,10 @@
                                                       IsToolBarVisible="False"
                                                       IsSelectionEnabled="True"
                                                       Focusable="True"
+                                                      TextOptions.TextFormattingMode="Display"
+                                                      TextOptions.TextRenderingMode="Auto"
+                                                      ScrollViewer.PanningMode="VerticalOnly"
+                                                      ScrollViewer.IsDeferredScrollingEnabled="True"
                                                       Visibility="{Binding ShowReadmePreview, Converter={StaticResource BoolVisibilityConverter}}">
                                 <FlowDocumentScrollViewer.ContextMenu>
                                     <ContextMenu>

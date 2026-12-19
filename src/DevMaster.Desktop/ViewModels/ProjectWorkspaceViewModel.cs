@@ -43,6 +43,7 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
     private readonly INavigationService _navigation;
     private readonly INotificationService _notifications;
     private readonly WorkspaceSessionState _session;
+    private readonly IThemeService _themeService;
     private readonly SemaphoreSlim _loadLock = new(1, 1);
     private bool _isLoadingProject;
 
@@ -104,7 +105,8 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         IClipboardService clipboard,
         INavigationService navigation,
         INotificationService notifications,
-        WorkspaceSessionState session)
+        WorkspaceSessionState session,
+        IThemeService themeService)
     {
         _store = store;
         _discovery = discovery;
@@ -118,6 +120,8 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         _navigation = navigation;
         _notifications = notifications;
         _session = session;
+        _themeService = themeService;
+        _themeService.ThemeChanged += OnThemeChanged;
 
         _navigation.Navigated += async (_, key) =>
         {
@@ -179,6 +183,23 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsReadmePanelActive));
         OnPropertyChanged(nameof(IsEnvironmentsPanelActive));
+    }
+
+    private async void OnThemeChanged(object? sender, bool isDarkTheme)
+    {
+        if (Project is null || SelectedRepository is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await LoadRepositoryReadmeAsync();
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("README refresh failed", ex.Message, StatusTone.Danger);
+        }
     }
 
     [RelayCommand]
@@ -469,6 +490,26 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         if (string.IsNullOrEmpty(value)) return;
         _clipboard.TrySetText(value);
         _notifications.Notify("Copied", "Value copied to clipboard.", StatusTone.Info);
+    }
+
+    [RelayCommand]
+    private async Task ScanProjectAsync()
+    {
+        var project = Project;
+        if (project is null) return;
+
+        try
+        {
+            var suggestion = await _discovery.DiscoverAsync(project.RootPath);
+            _notifications.Notify(
+                "Discovery complete",
+                $"Found {suggestion.Repositories.Count} repos and {suggestion.RunnableProjects.Count(r => r.CanRun)} runnable targets in '{project.Name}'.",
+                StatusTone.Info);
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("Discovery failed", ex.Message, StatusTone.Danger);
+        }
     }
 
     [RelayCommand]

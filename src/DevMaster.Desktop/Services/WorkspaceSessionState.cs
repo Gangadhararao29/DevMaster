@@ -32,6 +32,9 @@ public sealed partial class WorkspaceSessionState : ObservableObject
     [ObservableProperty]
     private string? _setupTargetToolId;
 
+    [ObservableProperty]
+    private string? _settingsCategory;
+
     public event EventHandler? ProjectsCatalogChanged;
 
     public void NotifyProjectsCatalogChanged() => ProjectsCatalogChanged?.Invoke(this, EventArgs.Empty);

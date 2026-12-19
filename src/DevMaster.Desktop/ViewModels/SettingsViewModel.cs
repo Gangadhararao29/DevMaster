@@ -111,6 +111,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             if (key == NavigationPageKey.Settings)
             {
+                if (!string.IsNullOrWhiteSpace(_session.SettingsCategory))
+                {
+                    SelectedCategory = _session.SettingsCategory;
+                    _session.SettingsCategory = null;
+                }
                 await RefreshAsync();
             }
         };

@@ -49,6 +49,8 @@ public sealed partial class WorkspacesViewModel : ObservableObject
     public bool ShowSampleProjectOption => _allProjects.Count == 0;
 
     public bool HasActiveFilter => FavouritesOnly || !string.IsNullOrWhiteSpace(SearchQuery);
+    public bool HasWorkspaceRootPath => !string.IsNullOrWhiteSpace(WorkspaceRootPath);
+    public string WorkspaceRootStatusText => HasWorkspaceRootPath ? WorkspaceRootPath! : "Not configured";
 
     public WorkspacesViewModel(
         IDevMasterStore store,
@@ -93,11 +95,24 @@ public sealed partial class WorkspacesViewModel : ObservableObject
 
     partial void OnSortByChanged(string value) => ApplyFilter();
 
+    partial void OnWorkspaceRootPathChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasWorkspaceRootPath));
+        OnPropertyChanged(nameof(WorkspaceRootStatusText));
+    }
+
     [RelayCommand]
     private void ClearFilters()
     {
         SearchQuery = string.Empty;
         FavouritesOnly = false;
+    }
+
+    [RelayCommand]
+    private void ImportWorkspaceRoot()
+    {
+        _session.SettingsCategory = "General";
+        _navigation.Navigate(NavigationPageKey.Settings);
     }
 
     [RelayCommand]
@@ -201,24 +216,6 @@ public sealed partial class WorkspacesViewModel : ObservableObject
         catch (Exception ex)
         {
             _notifications.Notify("Favourite update failed", ex.Message, StatusTone.Danger);
-        }
-    }
-
-    [RelayCommand]
-    public async Task RediscoverProjectAsync(ProjectRecord? project)
-    {
-        if (project is null) return;
-        try
-        {
-            var suggestion = await _discoveryService.DiscoverAsync(project.RootPath);
-            _notifications.Notify(
-                "Discovery complete",
-                $"Found {suggestion.Repositories.Count} repos and {suggestion.RunnableProjects.Count(r => r.CanRun)} runnable targets in '{project.Name}'.",
-                StatusTone.Info);
-        }
-        catch (Exception ex)
-        {
-            _notifications.Notify("Discovery failed", ex.Message, StatusTone.Danger);
         }
     }
 

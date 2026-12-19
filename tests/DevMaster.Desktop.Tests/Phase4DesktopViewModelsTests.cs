@@ -4,6 +4,7 @@ using DevMaster.Core.Interfaces;
 using DevMaster.Desktop.Services;
 using DevMaster.Desktop.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
+using System.Windows.Documents;
 
 namespace DevMaster.Desktop.Tests;
 
@@ -86,6 +87,31 @@ public sealed class Phase4DesktopViewModelsTests : IDisposable
         Assert.Equal("Sub Section", output.Outline[1].Title);
         Assert.Equal(2, output.Outline[1].Level);
         Assert.NotEmpty(output.Document.Blocks);
+    }
+
+    [Fact]
+    public async Task MarkdownRenderer_PreservesContentInsideSafeHtmlDivElements()
+    {
+        var output = await MarkdownRenderer.RenderAsync(
+            """
+            <div align="center">
+            ## HTML Section
+
+            Readable text with **bold content** and a [link](https://example.com).
+
+            <img src="sample.png" alt="Sample" />
+            </div>
+            """,
+            null,
+            null,
+            null);
+
+        var text = new TextRange(output.Document.ContentStart, output.Document.ContentEnd).Text;
+
+        Assert.Contains("HTML Section", text);
+        Assert.Contains("Readable text", text);
+        var heading = Assert.Single(output.Outline);
+        Assert.Equal("HTML Section", heading.Title);
     }
 
     [Fact]

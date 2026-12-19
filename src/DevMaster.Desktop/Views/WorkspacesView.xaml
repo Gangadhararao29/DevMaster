@@ -87,22 +87,29 @@
                                  Description="Add a project, import a workspace root folder in Settings, or clear active filters."
                                  Visibility="{Binding HasNoProjects, Converter={StaticResource BoolVisibilityConverter}}">
                 <controls:EmptyState.ActionContent>
-                    <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button Content="Clear Filters"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding ClearFiltersCommand}"
-                                Visibility="{Binding HasActiveFilter, Converter={StaticResource BoolVisibilityConverter}}"
-                                Margin="0,0,8,4" />
-                        <Button Content="Load Sample Project"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding LoadSampleProjectCommand}"
-                                Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}"
-                                Margin="0,0,8,4" />
+                    <StackPanel HorizontalAlignment="Center">
+                        <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button Content="Import from Workspace Folder"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Command="{Binding ImportWorkspaceRootCommand}"
+                                    Margin="0,0,8,4" />
+                            <Button Content="Clear Filters"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding ClearFiltersCommand}"
+                                    Visibility="{Binding HasActiveFilter, Converter={StaticResource BoolVisibilityConverter}}"
+                                    Margin="0,0,8,4" />
+                            <Button Content="Load Sample Project"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding LoadSampleProjectCommand}"
+                                    Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}"
+                                    Margin="0,0,8,4" />
+                        </WrapPanel>
                         <Button Content="+ Add Project"
                                 Style="{StaticResource PrimaryButtonStyle}"
                                 Command="{Binding OpenWizardCommand}"
-                                Margin="0,0,0,4" />
-                    </WrapPanel>
+                                HorizontalAlignment="Center"
+                                Margin="0,4,0,0" />
+                    </StackPanel>
                 </controls:EmptyState.ActionContent>
             </controls:EmptyState>
 
@@ -135,18 +142,29 @@
                                     <!-- Header: Project Name + Favourite -->
                                     <DockPanel Grid.Row="0" Margin="0,0,0,6">
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-                                            <controls:StatusBadge Text="FAV"
-                                                                  Tone="Accent"
-                                                                  Margin="0,0,6,0"
-                                                                  Visibility="{Binding IsFavourite, Converter={StaticResource BoolVisibilityConverter}}" />
-                                            <Button Content="★"
-                                                    Style="{StaticResource SecondaryButtonStyle}"
-                                                    MinHeight="24"
-                                                    MinWidth="28"
-                                                    Padding="6,2"
+                                            <Button Width="32"
+                                                    Height="32"
+                                                    Padding="0"
                                                     ToolTip="Toggle Favourite"
                                                     Command="{Binding DataContext.ToggleFavouriteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}" />
+                                                    CommandParameter="{Binding}">
+                                                <ui:SymbolIcon x:Name="FavouriteIcon"
+                                                               Symbol="Star24"
+                                                               FontSize="16"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsFavourite}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
                                         </StackPanel>
                                         <TextBlock Text="{Binding Name}"
                                                    Style="{StaticResource SectionHeadingTextStyle}"
@@ -202,28 +220,28 @@
                                     </TextBlock>
 
                                     <!-- Actions -->
-                                    <WrapPanel Grid.Row="4" Orientation="Horizontal" Margin="0,0,-6,-6">
-                                        <Button Content="Open Workspace"
+                                    <Grid Grid.Row="4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                            <Button Content="Edit"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Command="{Binding DataContext.EditProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Margin="0,0,6,0" />
+                                            <Button Content="Delete"
+                                                    Style="{StaticResource DestructiveButtonStyle}"
+                                                    Command="{Binding DataContext.DeleteProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1"
+                                                Content="Open Workspace"
                                                 Style="{StaticResource PrimaryButtonStyle}"
                                                 Command="{Binding DataContext.OpenWorkspaceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"
-                                                Margin="0,0,6,6" />
-                                        <Button Content="Edit"
-                                                Style="{StaticResource SecondaryButtonStyle}"
-                                                Command="{Binding DataContext.EditProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"
-                                                Margin="0,0,6,6" />
-                                        <Button Content="Scan"
-                                                Style="{StaticResource SecondaryButtonStyle}"
-                                                Command="{Binding DataContext.RediscoverProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"
-                                                Margin="0,0,6,6" />
-                                        <Button Content="Delete"
-                                                Style="{StaticResource DestructiveButtonStyle}"
-                                                Command="{Binding DataContext.DeleteProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"
-                                                Margin="0,0,6,6" />
-                                    </WrapPanel>
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
                                 </Grid>
                             </Border>
                         </DataTemplate>
