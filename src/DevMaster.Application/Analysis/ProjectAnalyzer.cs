@@ -86,6 +86,14 @@ public sealed partial class ProjectAnalyzer : IProjectAnalyzer
             else if (name.Equals("angular.json", StringComparison.OrdinalIgnoreCase))
             {
                 techSet.Add("Angular");
+                requirements.Add(new ProjectRequirement(
+                    Id: $"req-angular-cli-{file.RelPath}",
+                    ToolId: "angular-cli",
+                    DisplayName: "Angular CLI",
+                    SourceFile: file.RelPath,
+                    RequiredExpression: "*",
+                    RequiredKind: "presence",
+                    Explanation: $"Angular workspace manifest detected in {file.RelPath}."));
             }
             else if (name.Equals("Dockerfile", StringComparison.OrdinalIgnoreCase) ||
                      name.Equals("docker-compose.yml", StringComparison.OrdinalIgnoreCase) ||

@@ -131,6 +131,51 @@ public sealed class Phase5ScannerHealthWinGetCliTests : IDisposable
         Assert.Equal(0, info.ExitCode);
     }
 
+    [Fact]
+    public async Task ToolScanner_DetectsAngularCliFromFakeNgCmd()
+    {
+        var fakeDir = Path.Combine(_tempDir, "fake-ng");
+        Directory.CreateDirectory(fakeDir);
+        var fakeNg = Path.Combine(fakeDir, "ng.cmd");
+        await File.WriteAllTextAsync(fakeNg, "@echo off\r\necho Angular CLI: 19.0.6\r\necho Node: 22.12.0\r\n");
+
+        await _store.SetToolPathOverrideAsync("angular-cli", fakeNg);
+        var scanner = new ToolScanner(new ToolCatalogue(), _store, new EnvironmentHealthService(), new VersionFeedService(_store));
+
+        var detected = await scanner.ScanToolAsync("angular-cli");
+        Assert.NotNull(detected);
+        Assert.True(detected!.Status is DetectionStatus.Installed or DetectionStatus.Conflict);
+        Assert.Equal("19.0.6", detected.ActiveVersion);
+        Assert.Equal(fakeNg, detected.ActivePath);
+
+        // Deterministic missing check using an isolated catalogue entry with no matching executable on PATH
+        var missingCatalogue = new SingleToolCatalogue(new ToolDefinition
+        {
+            Id = "angular-cli",
+            DisplayName = "Angular CLI",
+            Category = "CLI",
+            Executables = ["ng-missing-for-test.cmd"],
+            VersionArgs = ["version"],
+            ParsePattern = @"Angular CLI:\s*(\d+\.\d+\.\d+)",
+            KnownInstallLocations = [],
+            NpmPackageName = "@angular/cli",
+            DetectorKind = DetectorKind.Generic,
+            InstallStrategy = InstallStrategy.NpmGlobal
+        });
+        await _store.SetToolPathOverrideAsync("angular-cli", null);
+        var missingScanner = new ToolScanner(missingCatalogue, _store, new EnvironmentHealthService(), new VersionFeedService(_store));
+        var missing = await missingScanner.ScanToolAsync("angular-cli");
+        Assert.NotNull(missing);
+        Assert.Equal(DetectionStatus.Missing, missing!.Status);
+    }
+
+    private sealed class SingleToolCatalogue(ToolDefinition tool) : IToolCatalogue
+    {
+        public IReadOnlyList<ToolDefinition> GetAllTools() => [tool];
+        public ToolDefinition? FindById(string toolId) =>
+            tool.Id.Equals(toolId, StringComparison.OrdinalIgnoreCase) ? tool : null;
+    }
+
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();

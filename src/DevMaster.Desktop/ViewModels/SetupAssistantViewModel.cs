@@ -101,7 +101,21 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
         IsWorking = true;
         try
         {
-            Availability = await _executor.CheckAvailabilityAsync(SelectedTool.WinGetPackageId);
+            if (SelectedTool.InstallStrategy == InstallStrategy.NpmGlobal &&
+                string.IsNullOrWhiteSpace(SelectedTool.WinGetPackageId))
+            {
+                var pkg = string.IsNullOrWhiteSpace(SelectedTool.NpmPackageName) ? SelectedTool.Id : SelectedTool.NpmPackageName;
+                Availability = new PackageAvailabilityResult(
+                    pkg,
+                    true,
+                    "npm",
+                    null,
+                    $"Installed via global npm package '{pkg}'.");
+            }
+            else
+            {
+                Availability = await _executor.CheckAvailabilityAsync(SelectedTool.WinGetPackageId);
+            }
             _notifications.Notify(
                 Availability.Available ? "Package Available" : "Package Check",
                 Availability.Message,

@@ -64,6 +64,7 @@ public sealed record ToolDefinition
     public string ParsePattern { get; init; } = string.Empty;
     public IReadOnlyList<string> KnownInstallLocations { get; init; } = [];
     public string WinGetPackageId { get; init; } = string.Empty;
+    public string? NpmPackageName { get; init; }
     public DetectorKind DetectorKind { get; init; } = DetectorKind.Generic;
     public InstallStrategy? InstallStrategy { get; init; }
     public IReadOnlyList<string>? InstallArgs { get; init; }

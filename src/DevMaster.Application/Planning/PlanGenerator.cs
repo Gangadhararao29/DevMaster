@@ -111,14 +111,15 @@ public sealed partial class PlanGenerator : IPlanGenerator
 
         if (def.InstallStrategy == InstallStrategy.NpmGlobal)
         {
-            var pkgSpec = exactVersion is null ? $"{def.Id}@latest" : $"{def.Id}@{exactVersion}";
+            var packageName = string.IsNullOrWhiteSpace(def.NpmPackageName) ? def.Id : def.NpmPackageName;
+            var pkgSpec = exactVersion is null ? $"{packageName}@latest" : $"{packageName}@{exactVersion}";
             return new PlanAction
             {
                 ActionId = $"act-{index}-{def.Id}",
                 ToolId = def.Id,
                 DisplayName = def.DisplayName,
                 ActionKind = actionKind,
-                WinGetPackageId = def.Id,
+                WinGetPackageId = packageName,
                 TargetVersion = exactVersion ?? "latest",
                 InstallSource = "npm",
                 RequiresAdmin = false,

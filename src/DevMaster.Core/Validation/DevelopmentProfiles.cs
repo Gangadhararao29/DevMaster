@@ -32,6 +32,7 @@ public static class BuiltInDevelopmentProfiles
             [
                 new ProfileToolRule("node", true, ">=20.0.0", "22.12.0"),
                 new ProfileToolRule("npm", true, ">=10.0.0", "10.9.0"),
+                new ProfileToolRule("angular-cli", true, ">=17.0.0", "19.0.0"),
                 new ProfileToolRule("git", true, ">=2.40.0", "2.47.0"),
                 new ProfileToolRule("vscode", false, ">=1.90.0", "1.96.0"),
                 new ProfileToolRule("pnpm", false, ">=9.0.0", "9.15.0")
@@ -46,6 +47,7 @@ public static class BuiltInDevelopmentProfiles
                 new ProfileToolRule("dotnet", true, ">=8.0.0", "10.0.100"),
                 new ProfileToolRule("node", true, ">=20.0.0", "22.12.0"),
                 new ProfileToolRule("npm", true, ">=10.0.0", "10.9.0"),
+                new ProfileToolRule("angular-cli", true, ">=17.0.0", "19.0.0"),
                 new ProfileToolRule("git", true, ">=2.40.0", "2.47.0"),
                 new ProfileToolRule("docker", false, ">=24.0.0", "27.0.0"),
                 new ProfileToolRule("vscode", false, ">=1.90.0", "1.96.0"),

@@ -78,6 +78,20 @@ public sealed class ToolCatalogue : IToolCatalogue
         },
         new ToolDefinition
         {
+            Id = "angular-cli",
+            DisplayName = "Angular CLI",
+            Category = "CLI",
+            Executables = ["ng.cmd"],
+            VersionArgs = ["version"],
+            ParsePattern = @"Angular CLI:\s*(\d+\.\d+\.\d+)",
+            KnownInstallLocations = [@"{AppData}\npm\ng.cmd", @"{ProgramFiles}\nodejs\ng.cmd"],
+            WinGetPackageId = string.Empty,
+            NpmPackageName = "@angular/cli",
+            DetectorKind = DetectorKind.Generic,
+            InstallStrategy = InstallStrategy.NpmGlobal
+        },
+        new ToolDefinition
+        {
             Id = "git",
             DisplayName = "Git",
             Category = "VCS",

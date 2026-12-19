@@ -124,6 +124,33 @@ public sealed class Phase5AnalysisDependenciesExportDiffTests : IDisposable
         Assert.Equal(1, cmp.ChangedCount);
     }
 
+    [Fact]
+    public async Task AngularProject_DetectsAngularCliRequirementAndPlansNpmGlobalInstall()
+    {
+        var angularDir = Path.Combine(_tempRoot, "ng-app");
+        Directory.CreateDirectory(angularDir);
+        await File.WriteAllTextAsync(Path.Combine(angularDir, "angular.json"), "{ \"version\": 1 }");
+
+        var catalogue = new ToolCatalogue();
+        var analyzer = new ProjectAnalyzer();
+        var report = await analyzer.AnalyzeAsync(
+            angularDir,
+            [
+                new DetectionResult("angular-cli", "Angular CLI", DetectionStatus.Missing, [], null, null, "Test", [], [])
+            ]);
+
+        Assert.Contains("Angular", report.Technologies);
+        Assert.Contains(report.Checks, c => c.Requirement.ToolId == "angular-cli" && c.Status == RequirementStatus.Missing);
+
+        var planGen = new PlanGenerator(catalogue);
+        var plan = planGen.CreatePlan(report);
+        var ngAction = Assert.Single(plan.Actions, a => a.ToolId == "angular-cli");
+        Assert.Equal("npm", ngAction.InstallSource);
+        Assert.Equal("@angular/cli", ngAction.WinGetPackageId);
+        Assert.Equal("npm", ngAction.Command.Executable);
+        Assert.Equal(["install", "-g", "@angular/cli@latest"], ngAction.Command.Args);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_tempRoot, recursive: true); } catch { }

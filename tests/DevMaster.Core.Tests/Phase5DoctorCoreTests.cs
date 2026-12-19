@@ -58,4 +58,38 @@ public sealed class Phase5DoctorCoreTests
         Assert.True(report.Ready);
         Assert.Equal(2, report.RequiredSatisfied);
     }
+
+    [Fact]
+    public void AngularCli_IsInCatalogueAndRequiredByAngularProfile()
+    {
+        var catalogue = new ToolCatalogue();
+        var ng = catalogue.FindById("angular-cli");
+        Assert.NotNull(ng);
+        Assert.Contains("ng.cmd", ng!.Executables);
+        Assert.Equal(["version"], ng.VersionArgs);
+        Assert.Equal(InstallStrategy.NpmGlobal, ng.InstallStrategy);
+        Assert.Equal("@angular/cli", ng.NpmPackageName);
+
+        var angularProfile = BuiltInDevelopmentProfiles.All.First(p => p.Id == "angular-developer");
+        var ngRule = angularProfile.Rules.FirstOrDefault(r => r.ToolId == "angular-cli");
+        Assert.NotNull(ngRule);
+        Assert.True(ngRule!.Required);
+
+        var baseDetections = new List<DetectionResult>
+        {
+            new("node", "Node.js", DetectionStatus.Installed, [new("22.12.0", "node.exe", true, DetectedVersionKind.Runtime)], "22.12.0", "node.exe", "Test", [], []),
+            new("npm", "npm CLI", DetectionStatus.Installed, [new("10.9.0", "npm.cmd", true, DetectedVersionKind.Cli)], "10.9.0", "npm.cmd", "Test", [], []),
+            new("git", "Git", DetectionStatus.Installed, [new("2.47.0", "git.exe", true, DetectedVersionKind.Cli)], "2.47.0", "git.exe", "Test", [], [])
+        };
+
+        var missingReport = BuiltInDevelopmentProfiles.Evaluate(angularProfile, baseDetections);
+        Assert.False(missingReport.Ready);
+
+        var fullDetections = baseDetections.Append(
+            new DetectionResult("angular-cli", "Angular CLI", DetectionStatus.Installed, [new("19.0.6", "ng.cmd", true, DetectedVersionKind.Cli)], "19.0.6", "ng.cmd", "Test", [], [])
+        ).ToList();
+
+        var readyReport = BuiltInDevelopmentProfiles.Evaluate(angularProfile, fullDetections);
+        Assert.True(readyReport.Ready);
+    }
 }
