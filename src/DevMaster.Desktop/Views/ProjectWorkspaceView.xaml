@@ -270,18 +270,31 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
-                            <TextBlock Grid.Column="0"
-                                       Text="{Binding ReadmeStatusMessage}"
-                                       Style="{StaticResource PageDescriptionTextStyle}"
-                                       Margin="16"
-                                       TextWrapping="Wrap"
-                                       Visibility="{Binding ReadmeStatusMessage, Converter={StaticResource StringVisibilityConverter}}" />
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding ReadmeStatusMessage, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     Foreground="{DynamicResource TextSecondaryBrush}"
+                                     FontSize="13"
+                                     Margin="16"
+                                     TextWrapping="Wrap"
+                                     Visibility="{Binding ReadmeStatusMessage, Converter={StaticResource StringVisibilityConverter}}" />
 
                             <FlowDocumentScrollViewer x:Name="MarkdownScrollViewer"
                                                       Grid.Column="0"
                                                       VerticalScrollBarVisibility="Auto"
                                                       IsToolBarVisible="False"
-                                                      Visibility="{Binding ShowReadmePreview, Converter={StaticResource BoolVisibilityConverter}}" />
+                                                      IsSelectionEnabled="True"
+                                                      Focusable="True"
+                                                      Visibility="{Binding ShowReadmePreview, Converter={StaticResource BoolVisibilityConverter}}">
+                                <FlowDocumentScrollViewer.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Command="ApplicationCommands.Copy" />
+                                        <MenuItem Command="ApplicationCommands.SelectAll" />
+                                    </ContextMenu>
+                                </FlowDocumentScrollViewer.ContextMenu>
+                            </FlowDocumentScrollViewer>
 
                             <TextBox Grid.Column="0"
                                      Text="{Binding ReadmeContent, Mode=OneWay}"

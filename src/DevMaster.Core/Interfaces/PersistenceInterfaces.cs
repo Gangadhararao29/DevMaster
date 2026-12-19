@@ -72,6 +72,9 @@ public interface IDevMasterStore
 
     // Transactional execution
     Task RunInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken = default) => action(cancellationToken);
+
+    // Full reset
+    Task ResetAllDataAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
 public interface IConfigTransferService

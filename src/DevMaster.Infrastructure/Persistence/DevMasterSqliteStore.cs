@@ -70,6 +70,64 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
     }
 
+    public async Task ResetAllDataAsync(CancellationToken cancellationToken = default)
+    {
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ExecuteWithConnection(conn =>
+            {
+                var (tx, ownsTx) = BeginOrReuseTransaction(conn);
+                try
+                {
+                    string[] tables =
+                    [
+                        "saved_commands",
+                        "resources",
+                        "environments",
+                        "project_folders",
+                        "repositories",
+                        "projects",
+                        "tool_detections",
+                        "tool_definitions",
+                        "profile_rules",
+                        "development_profiles",
+                        "scan_history",
+                        "project_analysis_history",
+                        "remediation_actions",
+                        "remediation_plans",
+                        "installation_history",
+                        "application_settings",
+                        "tool_path_overrides",
+                        "repository_path_overrides",
+                        "command_approvals",
+                        "feed_cache",
+                        "package_metadata_cache"
+                    ];
+
+                    foreach (var table in tables)
+                    {
+                        using var cmd = conn.CreateCommand();
+                        cmd.Transaction = tx;
+                        cmd.CommandText = $"DELETE FROM {table};";
+                        cmd.ExecuteNonQuery();
+                    }
+
+                    if (ownsTx) tx.Commit();
+                    return 0;
+                }
+                finally
+                {
+                    if (ownsTx) tx.Dispose();
+                }
+            });
+        }
+        finally
+        {
+            if (gateAcquired) _gate.Release();
+        }
+    }
+
     public async Task<ProjectRecord?> GetProjectAsync(string projectId, CancellationToken cancellationToken = default)
     {
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);

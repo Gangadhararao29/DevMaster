@@ -36,7 +36,9 @@
                               Visibility="{Binding ValidationError, Converter={StaticResource StringVisibilityConverter}}"
                               Margin="0,0,0,12" />
 
-        <TabControl Grid.Row="2">
+        <TabControl Grid.Row="2"
+                    Style="{StaticResource PillTabControlStyle}"
+                    ItemContainerStyle="{StaticResource PillTabItemStyle}">
             <!-- TAB 1: DETAILS -->
             <TabItem Header="Details">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">

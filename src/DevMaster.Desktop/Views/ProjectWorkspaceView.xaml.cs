@@ -14,6 +14,7 @@ public partial class ProjectWorkspaceView : UserControl
     {
         InitializeComponent();
         Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -27,15 +28,41 @@ public partial class ProjectWorkspaceView : UserControl
             }
             if (vm.LatestRenderedDocument is not null)
             {
-                MarkdownScrollViewer.Document = vm.LatestRenderedDocument;
+                AttachDocumentSafely(vm.LatestRenderedDocument);
             }
             await vm.LoadActiveProjectCommand.ExecuteAsync(null);
         }
     }
 
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ProjectWorkspaceViewModel vm && _subscribed)
+        {
+            vm.ReadmeRendered -= OnReadmeRendered;
+            _subscribed = false;
+        }
+        MarkdownScrollViewer.Document = null;
+    }
+
     private void OnReadmeRendered(object? sender, MarkdownRenderOutput output)
     {
-        MarkdownScrollViewer.Document = output.Document;
+        AttachDocumentSafely(output.Document);
+    }
+
+    private void AttachDocumentSafely(FlowDocument document)
+    {
+        if (MarkdownScrollViewer.Document == document)
+        {
+            return;
+        }
+
+        if (LogicalTreeHelper.GetParent(document) is FlowDocumentScrollViewer previousViewer &&
+            previousViewer != MarkdownScrollViewer)
+        {
+            previousViewer.Document = null;
+        }
+
+        MarkdownScrollViewer.Document = document;
     }
 
     private void OnOutlineSelectionChanged(object sender, SelectionChangedEventArgs e)

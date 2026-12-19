@@ -75,47 +75,9 @@
         </Border>
 
         <!-- 6 Analysis Tabs -->
-        <TabControl Grid.Row="3">
-            <TabControl.Resources>
-                <Style TargetType="TabItem">
-                    <Setter Property="Margin" Value="0,0,6,8" />
-                    <Setter Property="Padding" Value="12,6" />
-                    <Setter Property="Cursor" Value="Hand" />
-                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-                    <Setter Property="Background" Value="{DynamicResource SurfaceSecondaryBrush}" />
-                    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-                    <Setter Property="BorderThickness" Value="1" />
-                    <Setter Property="FontWeight" Value="Medium" />
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="TabItem">
-                                <Border x:Name="TabBorder"
-                                        Background="{TemplateBinding Background}"
-                                        BorderBrush="{TemplateBinding BorderBrush}"
-                                        BorderThickness="{TemplateBinding BorderThickness}"
-                                        CornerRadius="6"
-                                        Padding="{TemplateBinding Padding}">
-                                    <ContentPresenter ContentSource="Header"
-                                                      HorizontalAlignment="Center"
-                                                      VerticalAlignment="Center" />
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="TabBorder" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
-                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-                                    </Trigger>
-                                    <Trigger Property="IsSelected" Value="True">
-                                        <Setter TargetName="TabBorder" Property="Background" Value="{DynamicResource AccentBrush}" />
-                                        <Setter TargetName="TabBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                                        <Setter Property="Foreground" Value="White" />
-                                        <Setter Property="FontWeight" Value="SemiBold" />
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-            </TabControl.Resources>
+        <TabControl Grid.Row="3"
+                    Style="{StaticResource PillTabControlStyle}"
+                    ItemContainerStyle="{StaticResource PillTabItemStyle}">
             <!-- 1. Requirements -->
             <TabItem Header="Requirements">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">

@@ -156,6 +156,18 @@
                                        TextWrapping="Wrap"
                                        Visibility="{Binding ImportStatusMessage, Converter={StaticResource StringVisibilityConverter}}"
                                        Margin="0,8,0,0" />
+
+                            <Separator Margin="0,16,0,14" Background="{DynamicResource BorderSubtleBrush}" />
+
+                            <TextBlock Text="Reset Application Data" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                            <TextBlock Text="Clear all stored projects, scan &amp; install history, custom profiles, overrides, approvals, logs, cache, backups, and reset preferences to defaults. Local project files on disk are never deleted."
+                                       Style="{StaticResource PageDescriptionTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,10" />
+                            <Button Content="Reset App &amp; Clear All Data"
+                                    Style="{StaticResource DestructiveButtonStyle}"
+                                    Command="{Binding ResetAppDataCommand}"
+                                    HorizontalAlignment="Left" />
                         </StackPanel>
                     </Border>
 

@@ -204,6 +204,41 @@ public sealed class Phase4DesktopViewModelsTests : IDisposable
         Assert.Null(workspaceVm.LatestRenderedDocument);
     }
 
+    [Fact]
+    public async Task SettingsViewModel_ResetAppData_ClearsProjectsLogsCacheAndSettings()
+    {
+        var settingsVm = _provider.GetRequiredService<SettingsViewModel>();
+        var store = _provider.GetRequiredService<IDevMasterStore>();
+        var settingsSvc = _provider.GetRequiredService<IDesktopSettingsService>();
+        var paths = _provider.GetRequiredService<AppPaths>();
+        paths.EnsureCreated();
+
+        var projRoot = Path.Combine(_tempDir, "reset-proj");
+        Directory.CreateDirectory(projRoot);
+        await store.CreateProjectAsync(new DevMaster.Core.Models.ProjectRecord
+        {
+            Id = "reset-proj-1",
+            Name = "Reset Test",
+            RootPath = projRoot
+        });
+
+        var dummyLog = Path.Combine(paths.LogsDirectory, "old.log");
+        var dummyCache = Path.Combine(paths.CacheDirectory, "cache.json");
+        await File.WriteAllTextAsync(dummyLog, "log");
+        await File.WriteAllTextAsync(dummyCache, "{}");
+
+        await settingsSvc.SaveAsync(new DesktopSettings { Theme = "Dark", WorkspaceRootPath = _tempDir });
+
+        await settingsVm.ExecuteResetAppDataCoreAsync();
+
+        Assert.Empty(await store.ListProjectsAsync());
+        Assert.False(File.Exists(dummyLog));
+        Assert.False(File.Exists(dummyCache));
+        var resetSettings = await settingsSvc.LoadAsync();
+        Assert.Equal("Light", resetSettings.Theme);
+        Assert.Null(resetSettings.WorkspaceRootPath);
+    }
+
     public void Dispose()
     {
         _provider.Dispose();

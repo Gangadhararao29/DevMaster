@@ -44,7 +44,18 @@
                     </Grid.ColumnDefinitions>
 
                     <ComboBox Grid.Column="0" ItemsSource="{Binding AvailableTools}" SelectedItem="{Binding SelectedTool, Mode=TwoWay}" DisplayMemberPath="DisplayName" />
-                    <TextBox Grid.Column="2" Text="{Binding TargetVersion, UpdateSourceTrigger=PropertyChanged}" ToolTip="Optional exact version (e.g. 22.12.0)" />
+                    <Grid Grid.Column="2">
+                        <TextBox Text="{Binding TargetVersion, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Optional exact version (e.g. 22.12.0)" />
+                        <TextBlock Text="Optional version (e.g. 22.12.0)"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="12.5"
+                                   VerticalAlignment="Center"
+                                   Margin="10,0,8,0"
+                                   IsHitTestVisible="False"
+                                   TextTrimming="CharacterEllipsis"
+                                   Visibility="{Binding TargetVersion, Converter={StaticResource StringVisibilityConverter}, ConverterParameter=Invert}" />
+                    </Grid>
                     <ComboBox Grid.Column="4" SelectedValue="{Binding ActionKind}" SelectedValuePath="Content">
                         <ComboBoxItem Content="install" />
                         <ComboBoxItem Content="update" />

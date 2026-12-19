@@ -23,6 +23,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IDiagnosticsService _diagnosticsService;
     private readonly IFilePicker _filePicker;
     private readonly IFolderPicker _folderPicker;
+    private readonly IDialogService _dialogService;
     private readonly IClipboardService _clipboard;
     private readonly INotificationService _notifications;
     private readonly INavigationService _navigation;
@@ -79,6 +80,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         IDiagnosticsService diagnosticsService,
         IFilePicker filePicker,
         IFolderPicker folderPicker,
+        IDialogService dialogService,
         IClipboardService clipboard,
         INotificationService notifications,
         INavigationService navigation,
@@ -95,6 +97,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _diagnosticsService = diagnosticsService;
         _filePicker = filePicker;
         _folderPicker = folderPicker;
+        _dialogService = dialogService;
         _clipboard = clipboard;
         _notifications = notifications;
         _navigation = navigation;
@@ -513,6 +516,87 @@ public sealed partial class SettingsViewModel : ObservableObject
         catch (Exception ex)
         {
             _notifications.Notify("Export diagnostics failed", ex.Message, StatusTone.Danger);
+        }
+    }
+
+    [RelayCommand]
+    public async Task ResetAppDataAsync()
+    {
+        var confirmed = await _dialogService.ConfirmAsync(
+            "Reset DevMaster Data",
+            "This will permanently clear all projects, scan history, install history, custom profiles, tool/path overrides, command approvals, cached metadata, logs, backups, exports, and reset preferences to defaults.\n\nFiles inside your local project folders will NOT be deleted.\n\nContinue?",
+            "Reset Everything",
+            isDangerous: true);
+
+        if (!confirmed) return;
+
+        await ExecuteResetAppDataCoreAsync();
+    }
+
+    public async Task ExecuteResetAppDataCoreAsync()
+    {
+        try
+        {
+            await _store.ResetAllDataAsync();
+
+            var defaults = new DesktopSettings();
+            await _desktopSettings.SaveAsync(defaults);
+            _themeService.ApplyTheme(defaults.Theme);
+            WorkspaceRootPath = string.Empty;
+            WorkspaceImportStatus = string.Empty;
+
+            ClearDirectoryContents(_paths.LogsDirectory);
+            ClearDirectoryContents(_paths.CacheDirectory);
+            ClearDirectoryContents(_paths.BackupsDirectory);
+            ClearDirectoryContents(_paths.ExportsDirectory);
+
+            _session.SelectedProjectId = null;
+            _session.SelectedRepositoryId = null;
+            _session.SelectedEnvironmentId = null;
+            _session.EditingProjectId = null;
+            _session.DoctorTargetProjectId = null;
+            _session.DoctorTargetProjectPath = null;
+            _session.NotifyProjectsCatalogChanged();
+
+            _notifications.ClearHistory();
+
+            ImportStatusMessage = "All application data, logs, cache, backups, and preferences have been reset.";
+            await RefreshAsync();
+            _notifications.Notify("App reset complete", ImportStatusMessage, StatusTone.Info);
+        }
+        catch (Exception ex)
+        {
+            ImportStatusMessage = ex.Message;
+            _notifications.Notify("Reset failed", ex.Message, StatusTone.Danger);
+        }
+    }
+
+    private static void ClearDirectoryContents(string directory)
+    {
+        if (!Directory.Exists(directory)) return;
+
+        foreach (var file in Directory.EnumerateFiles(directory))
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch
+            {
+                // Best-effort: an active Serilog log file may be held open by the current process.
+            }
+        }
+
+        foreach (var subDir in Directory.EnumerateDirectories(directory))
+        {
+            try
+            {
+                Directory.Delete(subDir, recursive: true);
+            }
+            catch
+            {
+                // Best-effort cleanup
+            }
         }
     }
 }

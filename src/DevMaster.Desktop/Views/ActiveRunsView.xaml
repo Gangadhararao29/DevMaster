@@ -60,11 +60,10 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                    <DockPanel Grid.Row="0" Margin="0,0,0,10">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                             <Button Content="Open Folder"
                                     Style="{StaticResource SecondaryButtonStyle}"
@@ -81,16 +80,10 @@
                         </StackPanel>
                     </DockPanel>
 
-                    <DockPanel Grid.Row="1" Margin="0,0,0,8">
-                        <CheckBox DockPanel.Dock="Right" Content="Auto-scroll" IsChecked="{Binding AutoScroll}" VerticalAlignment="Center" Margin="10,0,0,0" />
-                        <controls:SearchBox Text="{Binding OutputSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                            Placeholder="Filter console output lines..." />
-                    </DockPanel>
-
-                    <controls:TerminalOutput Grid.Row="2"
+                    <controls:TerminalOutput Grid.Row="1"
                                              Lines="{Binding SelectedOutputLines}"
-                                             AutoScroll="{Binding AutoScroll}"
-                                             SearchQuery="{Binding OutputSearchQuery}" />
+                                             AutoScroll="{Binding AutoScroll, Mode=TwoWay}"
+                                             SearchQuery="{Binding OutputSearchQuery, Mode=TwoWay}" />
                 </Grid>
             </Border>
         </Grid>
