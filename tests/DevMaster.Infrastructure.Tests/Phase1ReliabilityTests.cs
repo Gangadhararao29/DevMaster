@@ -363,6 +363,55 @@ public sealed class Phase1ReliabilityTests
     }
 
     [Fact]
+    public async Task ConfigTransferService_ImportsCurrentConfigFormat()
+    {
+        using var store = new DevMasterSqliteStore(":memory:");
+        var transfer = new ConfigTransferService(store);
+
+        const string currentConfigJson = """
+            {
+              "schemaVersion": 1,
+              "revision": 1,
+              "applications": [
+                {
+                  "id": "proj-current",
+                  "name": "CurrentConfigProject",
+                  "rootPath": "",
+                  "repositories": [],
+                  "folders": [],
+                  "environments": []
+                }
+              ]
+            }
+            """;
+
+        var preview = await transfer.PreviewImportAsync(currentConfigJson);
+        Assert.True(preview.IsValid);
+
+        var report = await transfer.ApplyImportAsync(currentConfigJson);
+
+        Assert.Equal(1, report.ProjectsImported);
+        Assert.Equal("proj-current", Assert.Single(await store.ListProjectsAsync()).Id);
+    }
+
+    [Fact]
+    public async Task ConfigTransferService_RejectsLegacyAppsJsonWithoutReplacingProjects()
+    {
+        using var store = new DevMasterSqliteStore(":memory:");
+        await store.CreateProjectAsync(new ProjectRecord { Id = "proj-existing", Name = "ExistingProject" });
+        var transfer = new ConfigTransferService(store);
+        const string legacyAppsJson = """{"apps":[{"name":"LegacyProject"}]}""";
+
+        var preview = await transfer.PreviewImportAsync(legacyAppsJson);
+        Assert.False(preview.IsValid);
+        Assert.Contains(preview.Errors, error => error.Contains("'applications' array", StringComparison.Ordinal));
+        await Assert.ThrowsAsync<DomainValidationException>(() => transfer.ApplyImportAsync(legacyAppsJson));
+
+        var existing = Assert.Single(await store.ListProjectsAsync());
+        Assert.Equal("proj-existing", existing.Id);
+    }
+
+    [Fact]
     public async Task DatabaseBackupAndRestore_SupportsBackupRetentionPruningAndRejectsCorruptBackups()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"devmaster-bkp-{Guid.NewGuid():N}");

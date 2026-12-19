@@ -6,7 +6,7 @@ using DevMaster.Core.Validation;
 namespace DevMaster.Infrastructure.Persistence;
 
 /// <summary>
-/// Handles import preview/application (DevCompass config.json and legacy apps.json) and sanitized config export.
+/// Handles current-format config import preview/application and sanitized config export.
 /// </summary>
 public sealed class ConfigTransferService : IConfigTransferService
 {
@@ -32,7 +32,7 @@ public sealed class ConfigTransferService : IConfigTransferService
         return BuildImportPreview(rawJson, existing, merge);
     }
 
-    public async Task<LegacyImportReport> ApplyImportAsync(
+    public async Task<ConfigImportReport> ApplyImportAsync(
         string rawJson,
         bool merge = false,
         CancellationToken cancellationToken = default)
@@ -96,23 +96,14 @@ public sealed class ConfigTransferService : IConfigTransferService
             await _store.ClearCommandApprovalsAsync(ct).ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
 
-        return new LegacyImportReport(
-            Succeeded: true,
-            SourceKind: "ConfigJson",
-            SourcePath: "inline",
+        return new ConfigImportReport(
             ProjectsImported: imported,
             ProjectsUpdated: updated,
             RepositoriesImported: repos,
             FoldersImported: folders,
             EnvironmentsImported: envs,
             ResourcesImported: resources,
-            ToolOverridesImported: 0,
-            RepoOverridesImported: 0,
-            HistoryEntriesImported: 0,
-            InstallationsImported: 0,
-            ProfilesImported: 0,
-            Warnings: preview.Warnings,
-            Errors: []);
+            Warnings: preview.Warnings);
     }
 
     public async Task<string> ExportSanitizedConfigJsonAsync(CancellationToken cancellationToken = default)
@@ -139,27 +130,28 @@ public sealed class ConfigTransferService : IConfigTransferService
         }
 
         DevCompassConfigFile? parsed;
-        var warnings = new List<string>();
+        try
+        {
+            using var document = JsonDocument.Parse(rawJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("applications", out var applications) ||
+                applications.ValueKind != JsonValueKind.Array)
+            {
+                return new ImportPreviewResult(
+                    false,
+                    ["Config JSON must contain an 'applications' array."],
+                    [],
+                    [],
+                    [],
+                    0,
+                    null);
+            }
 
-        if (PrototypeImporter.TryConvertPrototypeAppsJson(rawJson, out var converted, out var protoWarnings, out var protoErrors))
-        {
-            warnings.AddRange(protoWarnings);
-            if (protoErrors.Count > 0)
-            {
-                return new ImportPreviewResult(false, protoErrors, warnings, [], [], 0, null);
-            }
-            parsed = converted;
+            parsed = document.RootElement.Deserialize<DevCompassConfigFile>(JsonOptions);
         }
-        else
+        catch (JsonException ex)
         {
-            try
-            {
-                parsed = JsonSerializer.Deserialize<DevCompassConfigFile>(rawJson, JsonOptions);
-            }
-            catch (JsonException ex)
-            {
-                return new ImportPreviewResult(false, [$"Invalid JSON: {ex.Message}"], [], [], [], 0, null);
-            }
+            return new ImportPreviewResult(false, [$"Invalid JSON: {ex.Message}"], [], [], [], 0, null);
         }
 
         if (parsed is null)
@@ -167,15 +159,10 @@ public sealed class ConfigTransferService : IConfigTransferService
             return new ImportPreviewResult(false, ["Import JSON deserialized to null."], [], [], [], 0, null);
         }
 
-        if (ConfigMigrator.MigrateInPlace(parsed))
-        {
-            warnings.Add("Migrated legacy configuration fields (empty placeholder repositories / project root metadata).");
-        }
-
         var errors = ProjectValidator.NormalizeAndValidateConfig(parsed);
         if (errors.Count > 0)
         {
-            return new ImportPreviewResult(false, errors, warnings, [], [], 0, null);
+            return new ImportPreviewResult(false, errors, [], [], [], 0, null);
         }
 
         var existingById = existingProjects.ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
@@ -207,9 +194,12 @@ public sealed class ConfigTransferService : IConfigTransferService
             }
         }
 
-        warnings.Add(merge
+        var warnings = new List<string>
+        {
+            merge
             ? "Applying a merge import adds/updates matching projects and clears saved command approvals."
-            : "Applying a replace import replaces existing projects and clears saved command approvals.");
+            : "Applying a replace import replaces existing projects and clears saved command approvals."
+        };
 
         return new ImportPreviewResult(true, [], warnings, added, updated, unchanged, parsed);
     }

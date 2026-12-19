@@ -144,7 +144,7 @@ public sealed class ResourceRecord
 }
 
 /// <summary>
-/// Represents the DevCompass config.json transfer format.
+/// Represents the current DevMaster project config transfer format.
 /// </summary>
 public sealed class DevCompassConfigFile
 {
@@ -158,36 +158,6 @@ public sealed class DevCompassConfigFile
     public List<ProjectRecord> Applications { get; set; } = [];
 }
 
-/// <summary>
-/// Represents DevCompass state.json for importing personal overrides and preferences.
-/// </summary>
-public sealed class DevCompassUserState
-{
-    [JsonPropertyName("favourites")]
-    public List<string> Favourites { get; set; } = [];
-
-    [JsonPropertyName("recentApplicationIds")]
-    public List<string> RecentApplicationIds { get; set; } = [];
-
-    [JsonPropertyName("lastSelectedApplicationId")]
-    public string? LastSelectedApplicationId { get; set; }
-
-    [JsonPropertyName("lastSelectedEnvironmentByApp")]
-    public Dictionary<string, string> LastSelectedEnvironmentByApp { get; set; } = new(StringComparer.Ordinal);
-
-    [JsonPropertyName("theme")]
-    public string Theme { get; set; } = "light";
-
-    [JsonPropertyName("toolPaths")]
-    public Dictionary<string, string> ToolPaths { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-
-    [JsonPropertyName("localRepositoryPathOverrides")]
-    public Dictionary<string, string> LocalRepositoryPathOverrides { get; set; } = new(StringComparer.Ordinal);
-
-    [JsonPropertyName("commandApprovals")]
-    public Dictionary<string, string> CommandApprovals { get; set; } = new(StringComparer.Ordinal);
-}
-
 public sealed record ImportPreviewResult(
     bool IsValid,
     IReadOnlyList<string> Errors,
@@ -196,3 +166,12 @@ public sealed record ImportPreviewResult(
     IReadOnlyList<string> UpdatedProjects,
     int UnchangedCount,
     DevCompassConfigFile? NormalizedConfig);
+
+public sealed record ConfigImportReport(
+    int ProjectsImported,
+    int ProjectsUpdated,
+    int RepositoriesImported,
+    int FoldersImported,
+    int EnvironmentsImported,
+    int ResourcesImported,
+    IReadOnlyList<string> Warnings);

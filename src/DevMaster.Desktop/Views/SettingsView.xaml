@@ -11,7 +11,7 @@
 
         <controls:PageHeader Grid.Row="0"
                              Title="Settings &amp; Diagnostics"
-                             Description="Configure appearance, developer tool overrides, data import/export, legacy migration, and runtime diagnostics.">
+                             Description="Configure appearance, developer tool overrides, data import/export, backups, and runtime diagnostics.">
             <controls:PageHeader.ActionsContent>
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="Copy Diagnostics" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding CopyDiagnosticsMarkdownCommand}" Margin="0,0,8,4" ToolTip="Copy runtime diagnostics summary as Markdown" />

@@ -384,7 +384,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public async Task ImportConfigJsonAsync()
     {
         var path = await _filePicker.PickOpenFileAsync(
-            "Import DevCompass / DevMaster Config JSON",
+            "Import DevMaster Config JSON",
             "JSON Files (*.json)|*.json|All Files (*.*)|*.*");
         if (string.IsNullOrWhiteSpace(path)) return;
 

@@ -87,40 +87,4 @@ public sealed class PathGuardAndValidatorTests
         Assert.Equal("PRODSQL01", sanitized.Environments[0].Resources[0].Fields["server"]);
     }
 
-    [Fact]
-    public void PrototypeImporterConvertsAppsJsonAndSkipsSecrets()
-    {
-        const string json = """
-            {
-              "apps": [
-                {
-                  "name": "sample-app",
-                  "repos": {
-                    "frontend": "C:\\src\\sample-ui",
-                    "backend": "C:\\src\\sample-api"
-                  },
-                  "environments": {
-                    "prod": {
-                      "url": "https://prod.example.com",
-                      "iisServer": "PRODWEB01",
-                      "sqlServer": "PRODSQL01",
-                      "database": "SampleDb",
-                      "apiToken": "secret"
-                    }
-                  }
-                }
-              ]
-            }
-            """;
-
-        var ok = PrototypeImporter.TryConvertPrototypeAppsJson(json, out var config, out var warnings, out var errors);
-        Assert.True(ok);
-        Assert.Empty(errors);
-        Assert.NotNull(config);
-        Assert.Single(config!.Applications);
-        Assert.Equal(2, config.Applications[0].Repositories.Count);
-        Assert.Single(config.Applications[0].Environments);
-        Assert.True(config.Applications[0].Environments[0].IsProduction);
-        Assert.Contains(warnings, w => w.Contains("apiToken", StringComparison.OrdinalIgnoreCase));
-    }
 }

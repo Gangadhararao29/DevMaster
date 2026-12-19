@@ -90,6 +90,6 @@ public interface IDevMasterStore
 public interface IConfigTransferService
 {
     Task<ImportPreviewResult> PreviewImportAsync(string rawJson, bool merge = false, CancellationToken cancellationToken = default);
-    Task<LegacyImportReport> ApplyImportAsync(string rawJson, bool merge = false, CancellationToken cancellationToken = default);
+    Task<ConfigImportReport> ApplyImportAsync(string rawJson, bool merge = false, CancellationToken cancellationToken = default);
     Task<string> ExportSanitizedConfigJsonAsync(CancellationToken cancellationToken = default);
 }

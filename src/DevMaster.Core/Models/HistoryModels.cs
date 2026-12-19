@@ -32,24 +32,6 @@ public sealed record CommandApprovalRecord(
     string WorkingDirectory,
     string ApprovedAt);
 
-public sealed record LegacyImportReport(
-    bool Succeeded,
-    string SourceKind,
-    string SourcePath,
-    int ProjectsImported,
-    int ProjectsUpdated,
-    int RepositoriesImported,
-    int FoldersImported,
-    int EnvironmentsImported,
-    int ResourcesImported,
-    int ToolOverridesImported,
-    int RepoOverridesImported,
-    int HistoryEntriesImported,
-    int InstallationsImported,
-    int ProfilesImported,
-    IReadOnlyList<string> Warnings,
-    IReadOnlyList<string> Errors);
-
 public sealed record DatabaseBackupInfo(
     string FileName,
     string FullPath,
