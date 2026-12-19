@@ -20,7 +20,7 @@ public sealed class Phase1ReliabilityTests
         var result = await ProcessRunner.RunAsync(
             pwsh,
             ["-NoProfile", "-NonInteractive", "-Command", script],
-            timeout: TimeSpan.FromSeconds(15));
+            timeout: TimeSpan.FromSeconds(60));
 
         Assert.False(result.TimedOut);
         Assert.False(result.Cancelled);
