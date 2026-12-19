@@ -157,8 +157,49 @@
 
                             <Separator Margin="0,16,0,14" Background="{DynamicResource BorderSubtleBrush}" />
 
+                            <TextBlock Text="Database Backup &amp; Restore" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,8" TextWrapping="Wrap">
+                                <Run Text="Backups Directory: " FontWeight="SemiBold" /><Run Text="{Binding BackupsDirectory, Mode=OneWay}" />
+                            </TextBlock>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                <TextBlock Text="Retention count:" Style="{StaticResource BodyTextStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBox Text="{Binding BackupRetentionCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="72" Margin="0,0,12,0" />
+                                <Button Content="Create Backup Now" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding CreateBackupCommand}" Margin="0,0,8,0" />
+                                <Button Content="Restore from File..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RestoreBackupFromFileCommand}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding BackupStatusMessage}"
+                                       Style="{StaticResource BodyTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Visibility="{Binding BackupStatusMessage, Converter={StaticResource StringVisibilityConverter}}"
+                                       Margin="0,0,0,8" />
+                            <ItemsControl ItemsSource="{Binding Backups}" Margin="0,0,0,6">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right"
+                                                        Content="Restore"
+                                                        Style="{StaticResource SecondaryButtonStyle}"
+                                                        MinHeight="24"
+                                                        Padding="10,2"
+                                                        Command="{Binding DataContext.RestoreBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding FileName}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                                    <TextBlock Style="{StaticResource MetadataTextStyle}">
+                                                        <Run Text="{Binding CreatedAt, Mode=OneWay}" /><Run Text=" • " /><Run Text="{Binding SizeBytes, Mode=OneWay}" /><Run Text=" bytes" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Separator Margin="0,16,0,14" Background="{DynamicResource BorderSubtleBrush}" />
+
                             <TextBlock Text="Reset Application Data" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
-                            <TextBlock Text="Clear all stored projects, scan &amp; install history, custom profiles, overrides, approvals, logs, cache, backups, and reset preferences to defaults. Local project files on disk are never deleted."
+                            <TextBlock Text="Clear all stored projects, scan &amp; install history, custom profiles, overrides, approvals, logs, cache, exports, and reset preferences to defaults. Automatic pre-reset backups and local project files on disk are preserved."
                                        Style="{StaticResource PageDescriptionTextStyle}"
                                        TextWrapping="Wrap"
                                        Margin="0,0,0,10" />

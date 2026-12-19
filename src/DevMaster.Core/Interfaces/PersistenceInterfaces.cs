@@ -75,6 +75,16 @@ public interface IDevMasterStore
 
     // Full reset
     Task ResetAllDataAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    // Database Backup & Restore
+    Task<string?> CreateBackupAsync(string reason = "manual", int retentionCount = 10, CancellationToken cancellationToken = default) =>
+        Task.FromResult<string?>(null);
+    Task<IReadOnlyList<DatabaseBackupInfo>> ListBackupsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<DatabaseBackupInfo>>([]);
+    Task<BackupVerificationResult> VerifyBackupAsync(string backupFilePath, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new BackupVerificationResult(false, 0, "Backup verification not supported.", "Not supported"));
+    Task RestoreFromBackupAsync(string backupFilePath, int retentionCount = 10, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }
 
 public interface IConfigTransferService

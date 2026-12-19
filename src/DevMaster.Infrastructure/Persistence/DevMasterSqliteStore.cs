@@ -75,6 +75,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 var (tx, ownsTx) = BeginOrReuseTransaction(conn);
@@ -245,6 +250,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 var existing = ReadAllProjects(conn, projectId).FirstOrDefault()
@@ -294,6 +304,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -316,6 +331,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -362,6 +382,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -420,6 +445,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 var trimmed = localPath?.Trim().Trim('"');
@@ -510,6 +540,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -544,6 +579,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -596,6 +636,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 var (tx, ownsTx) = BeginOrReuseTransaction(conn);
@@ -671,6 +716,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -691,6 +741,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -780,6 +835,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -865,6 +925,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -917,6 +982,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -964,6 +1034,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -990,6 +1065,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 var (tx, ownsTx) = BeginOrReuseTransaction(conn);
@@ -1069,6 +1149,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 var (tx, ownsTx) = BeginOrReuseTransaction(conn);
@@ -1130,6 +1215,11 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_ambientTx.Value is null)
+            {
+                CreateBackupCore("pre-reset", 10);
+            }
+
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);
@@ -1649,6 +1739,216 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
 
         return projects;
+    }
+
+    public async Task<string?> CreateBackupAsync(string reason = "manual", int retentionCount = 10, CancellationToken cancellationToken = default)
+    {
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return CreateBackupCore(reason, retentionCount);
+        }
+        finally
+        {
+            if (gateAcquired) _gate.Release();
+        }
+    }
+
+    public Task<IReadOnlyList<DatabaseBackupInfo>> ListBackupsAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(_backupsDir) || !Directory.Exists(_backupsDir))
+        {
+            return Task.FromResult<IReadOnlyList<DatabaseBackupInfo>>([]);
+        }
+
+        var list = Directory.EnumerateFiles(_backupsDir, "DevMaster.*.db")
+            .Select(path => new FileInfo(path))
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .ThenByDescending(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(f => new DatabaseBackupInfo(
+                FileName: f.Name,
+                FullPath: f.FullName,
+                SizeBytes: f.Length,
+                CreatedAt: f.LastWriteTimeUtc.ToString("O")))
+            .ToList();
+
+        return Task.FromResult<IReadOnlyList<DatabaseBackupInfo>>(list);
+    }
+
+    public Task<BackupVerificationResult> VerifyBackupAsync(string backupFilePath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(VerifyBackupCore(backupFilePath));
+    }
+
+    public async Task RestoreFromBackupAsync(string backupFilePath, int retentionCount = 10, CancellationToken cancellationToken = default)
+    {
+        if (string.Equals(_dbPath, ":memory:", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Cannot restore a file backup into an in-memory database.");
+        }
+
+        var verification = VerifyBackupCore(backupFilePath);
+        if (!verification.IsValid)
+        {
+            throw new InvalidOperationException($"Backup verification failed: {verification.Error ?? verification.Summary}");
+        }
+
+        var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            CreateBackupCore("pre-restore", retentionCount);
+
+            SqliteConnection.ClearAllPools();
+            DeleteSidecarIfExists(_dbPath + "-wal");
+            DeleteSidecarIfExists(_dbPath + "-shm");
+
+            var dir = Path.GetDirectoryName(_dbPath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            File.Copy(backupFilePath, _dbPath, overwrite: true);
+            DatabaseMigrator.ApplyPendingMigrations(_dbPath, _backupsDir);
+        }
+        finally
+        {
+            if (gateAcquired) _gate.Release();
+        }
+    }
+
+    private string? CreateBackupCore(string reason, int retentionCount)
+    {
+        if (string.Equals(_dbPath, ":memory:", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(_backupsDir) ||
+            !File.Exists(_dbPath) ||
+            new FileInfo(_dbPath).Length == 0)
+        {
+            return null;
+        }
+
+        Directory.CreateDirectory(_backupsDir);
+        var safeReason = new string((string.IsNullOrWhiteSpace(reason) ? "manual" : reason.Trim())
+            .Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-')
+            .ToArray()).Trim('-');
+        if (string.IsNullOrWhiteSpace(safeReason)) safeReason = "manual";
+
+        var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss-fff");
+        var backupPath = Path.Combine(_backupsDir, $"DevMaster.backup-{safeReason}-{timestamp}.db");
+        var suffix = 1;
+        while (File.Exists(backupPath))
+        {
+            backupPath = Path.Combine(_backupsDir, $"DevMaster.backup-{safeReason}-{timestamp}-{suffix++}.db");
+        }
+
+        using (var source = DatabaseMigrator.OpenConfiguredConnection(_dbPath))
+        using (var dest = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = backupPath,
+            Pooling = false
+        }.ToString()))
+        {
+            dest.Open();
+            source.BackupDatabase(dest);
+        }
+
+        PruneManagedBackups(_backupsDir, retentionCount);
+        return backupPath;
+    }
+
+    private static void PruneManagedBackups(string backupsDir, int retentionCount)
+    {
+        var keep = Math.Clamp(retentionCount, 1, 100);
+        var managed = Directory.EnumerateFiles(backupsDir, "DevMaster.backup-*.db")
+            .Select(path => new FileInfo(path))
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .ThenByDescending(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            .Skip(keep)
+            .ToList();
+
+        foreach (var old in managed)
+        {
+            try
+            {
+                old.Delete();
+            }
+            catch
+            {
+                // Best-effort pruning
+            }
+        }
+    }
+
+    private static BackupVerificationResult VerifyBackupCore(string backupFilePath)
+    {
+        if (string.IsNullOrWhiteSpace(backupFilePath) || !File.Exists(backupFilePath))
+        {
+            return new BackupVerificationResult(false, 0, "Backup file does not exist.", "File not found.");
+        }
+
+        if (new FileInfo(backupFilePath).Length == 0)
+        {
+            return new BackupVerificationResult(false, 0, "Backup file is empty.", "Empty file.");
+        }
+
+        try
+        {
+            var cs = new SqliteConnectionStringBuilder
+            {
+                DataSource = backupFilePath,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false
+            }.ToString();
+
+            using var conn = new SqliteConnection(cs);
+            conn.Open();
+
+            using (var integrityCmd = conn.CreateCommand())
+            {
+                integrityCmd.CommandText = "PRAGMA integrity_check;";
+                var integrity = integrityCmd.ExecuteScalar()?.ToString();
+                if (!string.Equals(integrity, "ok", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new BackupVerificationResult(false, 0, "Integrity check failed.", $"PRAGMA integrity_check returned '{integrity}'.");
+                }
+            }
+
+            using (var tablesCmd = conn.CreateCommand())
+            {
+                tablesCmd.CommandText = """
+                    SELECT COUNT(*)
+                    FROM sqlite_master
+                    WHERE type = 'table' AND name IN ('schema_migrations', 'projects', 'application_settings');
+                    """;
+                var tableCount = Convert.ToInt32(tablesCmd.ExecuteScalar());
+                if (tableCount < 3)
+                {
+                    return new BackupVerificationResult(false, 0, "Missing required DevMaster schema tables.", "Not a valid DevMaster database.");
+                }
+            }
+
+            var version = DatabaseMigrator.GetCurrentSchemaVersion(conn);
+            if (version < 1 || version > DatabaseMigrator.LatestSchemaVersion)
+            {
+                return new BackupVerificationResult(false, version, "Incompatible schema version.", $"Unsupported schema version {version}.");
+            }
+
+            return new BackupVerificationResult(true, version, $"Verified schema v{version} (integrity ok).");
+        }
+        catch (Exception ex)
+        {
+            return new BackupVerificationResult(false, 0, "Backup file is corrupt or unreadable.", ex.Message);
+        }
+    }
+
+    private static void DeleteSidecarIfExists(string path)
+    {
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
     }
 
     public void Dispose()

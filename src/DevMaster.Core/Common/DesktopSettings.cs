@@ -58,6 +58,9 @@ public sealed class DesktopSettings
     [JsonPropertyName("historyRetentionDays")]
     public int HistoryRetentionDays { get; set; } = 90;
 
+    [JsonPropertyName("backupRetentionCount")]
+    public int BackupRetentionCount { get; set; } = 10;
+
     [JsonPropertyName("processOutputMaxLines")]
     public int ProcessOutputMaxLines { get; set; } = 5000;
 

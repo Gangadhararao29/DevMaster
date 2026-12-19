@@ -49,3 +49,15 @@ public sealed record LegacyImportReport(
     int ProfilesImported,
     IReadOnlyList<string> Warnings,
     IReadOnlyList<string> Errors);
+
+public sealed record DatabaseBackupInfo(
+    string FileName,
+    string FullPath,
+    long SizeBytes,
+    string CreatedAt);
+
+public sealed record BackupVerificationResult(
+    bool IsValid,
+    int SchemaVersion,
+    string Summary,
+    string? Error = null);

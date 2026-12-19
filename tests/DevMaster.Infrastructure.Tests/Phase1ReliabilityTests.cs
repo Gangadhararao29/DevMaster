@@ -1,4 +1,6 @@
 using System.Text.Json;
+using DevMaster.Core.Common;
+using DevMaster.Core.Interfaces;
 using DevMaster.Core.Models;
 using DevMaster.Infrastructure.Dependencies;
 using DevMaster.Infrastructure.Persistence;
@@ -321,5 +323,188 @@ public sealed class Phase1ReliabilityTests
         var afterRollback = await store.ListProjectsAsync();
         Assert.Single(afterRollback);
         Assert.DoesNotContain(afterRollback, p => p.Id == "app-temp");
+    }
+
+    [Fact]
+    public async Task ConfigTransferService_ReplaceImport_RollsBackAllDeletesOnMidImportFailure()
+    {
+        using var inner = new DevMasterSqliteStore(":memory:");
+        await inner.CreateProjectAsync(new ProjectRecord { Id = "proj-orig", Name = "OriginalApp" });
+        await inner.SaveCommandApprovalAsync(new CommandApprovalRecord(
+            "cmd:orig", "sha256", "dotnet", ["--info"], "C:\\", DateTimeOffset.UtcNow.ToString("O")));
+
+        var failingStore = new FailOnCreateProjectStore(inner);
+        var transfer = new ConfigTransferService(failingStore);
+
+        const string incomingJson = """
+            {
+              "schemaVersion": 1,
+              "revision": 1,
+              "applications": [
+                {
+                  "id": "proj-new",
+                  "name": "NewImportedApp",
+                  "rootPath": "",
+                  "repositories": [],
+                  "folders": [],
+                  "environments": []
+                }
+              ]
+            }
+            """;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            transfer.ApplyImportAsync(incomingJson, merge: false));
+
+        var projects = await inner.ListProjectsAsync();
+        var kept = Assert.Single(projects);
+        Assert.Equal("proj-orig", kept.Id);
+        Assert.NotNull(await inner.GetCommandApprovalAsync("cmd:orig"));
+    }
+
+    [Fact]
+    public async Task DatabaseBackupAndRestore_SupportsBackupRetentionPruningAndRejectsCorruptBackups()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"devmaster-bkp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var paths = new AppPaths(tempDir);
+            paths.EnsureCreated();
+            using var store = new DevMasterSqliteStore(paths);
+
+            await store.CreateProjectAsync(new ProjectRecord { Id = "proj-1", Name = "FirstProject" });
+            var firstBackup = await store.CreateBackupAsync("manual", retentionCount: 2);
+            Assert.NotNull(firstBackup);
+            Assert.True(File.Exists(firstBackup));
+
+            var verification = await store.VerifyBackupAsync(firstBackup!);
+            Assert.True(verification.IsValid);
+            Assert.Equal(DatabaseMigrator.LatestSchemaVersion, verification.SchemaVersion);
+
+            // Modify DB and take two more backups with retentionCount: 2 -> oldest should be pruned
+            await store.CreateProjectAsync(new ProjectRecord { Id = "proj-2", Name = "SecondProject" });
+            var secondBackup = await store.CreateBackupAsync("manual", retentionCount: 2);
+            var thirdBackup = await store.CreateBackupAsync("manual", retentionCount: 2);
+            Assert.NotNull(secondBackup);
+            Assert.NotNull(thirdBackup);
+
+            var backups = await store.ListBackupsAsync();
+            Assert.Equal(2, backups.Count(b => b.FileName.StartsWith("DevMaster.backup-", StringComparison.OrdinalIgnoreCase)));
+            Assert.False(File.Exists(firstBackup));
+
+            // Create a fresh backup of state with only proj-1 by deleting proj-2, backing up, then resetting
+            var p2 = await store.GetProjectAsync("proj-2");
+            Assert.NotNull(p2);
+            await store.DeleteProjectAsync("proj-2", p2!.Revision);
+            var restoreSource = await store.CreateBackupAsync("restore-point", retentionCount: 5);
+            Assert.NotNull(restoreSource);
+
+            // Reset wipes projects (and creates an automatic pre-reset backup)
+            await store.ResetAllDataAsync();
+            Assert.Empty(await store.ListProjectsAsync());
+
+            // Corrupt backup is rejected without touching active DB
+            var corruptPath = Path.Combine(tempDir, "corrupt.db");
+            await File.WriteAllTextAsync(corruptPath, "not a sqlite database");
+            var corruptCheck = await store.VerifyBackupAsync(corruptPath);
+            Assert.False(corruptCheck.IsValid);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.RestoreFromBackupAsync(corruptPath));
+
+            // Non-DevMaster SQLite DB is also rejected
+            var foreignDbPath = Path.Combine(tempDir, "foreign.db");
+            using (var foreignConn = new SqliteConnection($"Data Source={foreignDbPath};Pooling=False"))
+            {
+                foreignConn.Open();
+                using var cmd = foreignConn.CreateCommand();
+                cmd.CommandText = "CREATE TABLE foo (id INTEGER PRIMARY KEY); INSERT INTO foo VALUES (1);";
+                cmd.ExecuteNonQuery();
+            }
+            var foreignCheck = await store.VerifyBackupAsync(foreignDbPath);
+            Assert.False(foreignCheck.IsValid);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.RestoreFromBackupAsync(foreignDbPath));
+
+            // Valid restore brings back proj-1 and takes a pre-restore backup
+            await store.RestoreFromBackupAsync(restoreSource!, retentionCount: 10);
+            var restoredProjects = await store.ListProjectsAsync();
+            var restored = Assert.Single(restoredProjects);
+            Assert.Equal("proj-1", restored.Id);
+            Assert.Contains(await store.ListBackupsAsync(), b => b.FileName.Contains("pre-restore", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    private sealed class FailOnCreateProjectStore(IDevMasterStore inner) : IDevMasterStore
+    {
+        public Task<IReadOnlyList<ProjectRecord>> ListProjectsAsync(CancellationToken cancellationToken = default) =>
+            inner.ListProjectsAsync(cancellationToken);
+        public Task<ProjectRecord?> GetProjectAsync(string projectId, CancellationToken cancellationToken = default) =>
+            inner.GetProjectAsync(projectId, cancellationToken);
+        public Task<ProjectRecord> CreateProjectAsync(ProjectRecord project, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Simulated mid-import failure.");
+        public Task<ProjectRecord> UpdateProjectAsync(ProjectRecord project, int expectedRevision, CancellationToken cancellationToken = default) =>
+            inner.UpdateProjectAsync(project, expectedRevision, cancellationToken);
+        public Task DeleteProjectAsync(string projectId, int expectedRevision, CancellationToken cancellationToken = default) =>
+            inner.DeleteProjectAsync(projectId, expectedRevision, cancellationToken);
+        public Task SetProjectFavouriteAsync(string projectId, bool isFavourite, CancellationToken cancellationToken = default) =>
+            inner.SetProjectFavouriteAsync(projectId, isFavourite, cancellationToken);
+        public Task TouchProjectOpenedAsync(string projectId, CancellationToken cancellationToken = default) =>
+            inner.TouchProjectOpenedAsync(projectId, cancellationToken);
+        public Task<IReadOnlyDictionary<string, string>> GetToolPathOverridesAsync(CancellationToken cancellationToken = default) =>
+            inner.GetToolPathOverridesAsync(cancellationToken);
+        public Task SetToolPathOverrideAsync(string toolId, string? executablePath, CancellationToken cancellationToken = default) =>
+            inner.SetToolPathOverrideAsync(toolId, executablePath, cancellationToken);
+        public Task<IReadOnlyDictionary<string, string>> GetRepositoryPathOverridesAsync(CancellationToken cancellationToken = default) =>
+            inner.GetRepositoryPathOverridesAsync(cancellationToken);
+        public Task SetRepositoryPathOverrideAsync(string repositoryId, string? localPath, CancellationToken cancellationToken = default) =>
+            inner.SetRepositoryPathOverrideAsync(repositoryId, localPath, cancellationToken);
+        public Task<CommandApprovalRecord?> GetCommandApprovalAsync(string approvalKey, CancellationToken cancellationToken = default) =>
+            inner.GetCommandApprovalAsync(approvalKey, cancellationToken);
+        public Task SaveCommandApprovalAsync(CommandApprovalRecord approval, CancellationToken cancellationToken = default) =>
+            inner.SaveCommandApprovalAsync(approval, cancellationToken);
+        public Task ClearCommandApprovalsAsync(CancellationToken cancellationToken = default) =>
+            inner.ClearCommandApprovalsAsync(cancellationToken);
+        public Task<IReadOnlyList<DevelopmentProfile>> ListCustomProfilesAsync(CancellationToken cancellationToken = default) =>
+            inner.ListCustomProfilesAsync(cancellationToken);
+        public Task SaveCustomProfileAsync(DevelopmentProfile profile, CancellationToken cancellationToken = default) =>
+            inner.SaveCustomProfileAsync(profile, cancellationToken);
+        public Task DeleteCustomProfileAsync(string profileId, CancellationToken cancellationToken = default) =>
+            inner.DeleteCustomProfileAsync(profileId, cancellationToken);
+        public Task InsertScanHistoryAsync(ScanHistoryEntry entry, CancellationToken cancellationToken = default) =>
+            inner.InsertScanHistoryAsync(entry, cancellationToken);
+        public Task<IReadOnlyList<ScanHistoryEntry>> ListScanHistoryAsync(int limit = 50, string? kindFilter = null, CancellationToken cancellationToken = default) =>
+            inner.ListScanHistoryAsync(limit, kindFilter, cancellationToken);
+        public Task InsertInstallationHistoryAsync(InstallationHistoryEntry entry, CancellationToken cancellationToken = default) =>
+            inner.InsertInstallationHistoryAsync(entry, cancellationToken);
+        public Task<IReadOnlyList<InstallationHistoryEntry>> ListInstallationHistoryAsync(int limit = 50, CancellationToken cancellationToken = default) =>
+            inner.ListInstallationHistoryAsync(limit, cancellationToken);
+        public Task<(string PayloadJson, string FetchedAt)?> GetFeedCacheAsync(string toolId, CancellationToken cancellationToken = default) =>
+            inner.GetFeedCacheAsync(toolId, cancellationToken);
+        public Task SaveFeedCacheAsync(string toolId, string payloadJson, string fetchedAt, CancellationToken cancellationToken = default) =>
+            inner.SaveFeedCacheAsync(toolId, payloadJson, fetchedAt, cancellationToken);
+        public Task<(string PayloadJson, string FetchedAt)?> GetPackageMetadataCacheAsync(string cacheKey, CancellationToken cancellationToken = default) =>
+            inner.GetPackageMetadataCacheAsync(cacheKey, cancellationToken);
+        public Task SavePackageMetadataCacheAsync(string cacheKey, string ecosystem, string packageName, string payloadJson, string fetchedAt, CancellationToken cancellationToken = default) =>
+            inner.SavePackageMetadataCacheAsync(cacheKey, ecosystem, packageName, payloadJson, fetchedAt, cancellationToken);
+        public Task<string?> GetAppSettingAsync(string key, CancellationToken cancellationToken = default) =>
+            inner.GetAppSettingAsync(key, cancellationToken);
+        public Task SaveAppSettingAsync(string key, string valueJson, CancellationToken cancellationToken = default) =>
+            inner.SaveAppSettingAsync(key, valueJson, cancellationToken);
+        public Task SaveToolDetectionsAsync(IReadOnlyList<DetectionResult> detections, string scannedAt, CancellationToken cancellationToken = default) =>
+            inner.SaveToolDetectionsAsync(detections, scannedAt, cancellationToken);
+        public Task<IReadOnlyList<DetectionResult>> GetLatestToolDetectionsAsync(CancellationToken cancellationToken = default) =>
+            inner.GetLatestToolDetectionsAsync(cancellationToken);
+        public Task SaveRemediationPlanAsync(RemediationPlan plan, string planKind, CancellationToken cancellationToken = default) =>
+            inner.SaveRemediationPlanAsync(plan, planKind, cancellationToken);
+        public Task UpdateRemediationActionAsync(string planId, PlanAction action, CancellationToken cancellationToken = default) =>
+            inner.UpdateRemediationActionAsync(planId, action, cancellationToken);
+        public Task RunInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken = default) =>
+            inner.RunInTransactionAsync(action, cancellationToken);
+        public Task<string?> CreateBackupAsync(string reason = "manual", int retentionCount = 10, CancellationToken cancellationToken = default) =>
+            inner.CreateBackupAsync(reason, retentionCount, cancellationToken);
     }
 }

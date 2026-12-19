@@ -217,6 +217,8 @@ public static class DatabaseMigrator
                 """)
     ];
 
+    public static int LatestSchemaVersion => Migrations.Max(m => m.Version);
+
     public static void ApplyPendingMigrations(string dbPath, string? backupsDirectory = null)
     {
         var isFileDb = !string.Equals(dbPath, ":memory:", StringComparison.OrdinalIgnoreCase);

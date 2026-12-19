@@ -33,6 +33,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _minimizeToTrayOnClose;
     [ObservableProperty] private bool _showTrayIcon = true;
     [ObservableProperty] private bool _offlineMode;
+    [ObservableProperty] private int _backupRetentionCount = 10;
     [ObservableProperty] private string _workspaceRootPath = string.Empty;
     [ObservableProperty] private string _workspaceImportStatus = string.Empty;
     [ObservableProperty] private bool _isImportingWorkspaceRoot;
@@ -40,6 +41,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _isLoadingDiagnostics;
     [ObservableProperty] private string? _diagnosticsErrorMessage;
     [ObservableProperty] private string _importStatusMessage = string.Empty;
+    [ObservableProperty] private string _backupStatusMessage = string.Empty;
     [ObservableProperty] private string _selectedCategory = "General";
 
     public IReadOnlyList<string> Categories { get; } = ["General", "Developer Tools", "Storage & Migration", "Diagnostics"];
@@ -62,6 +64,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     public ObservableCollection<LaunchToolStatus> LaunchTools { get; } = [];
+    public ObservableCollection<DatabaseBackupInfo> Backups { get; } = [];
 
     public string DataDirectory => _paths.DataDirectory;
     public string DatabasePath => _paths.DatabasePath;
@@ -122,6 +125,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             MinimizeToTrayOnClose = settings.MinimizeToTrayOnClose;
             ShowTrayIcon = settings.ShowTrayIcon;
             OfflineMode = settings.OfflineMode;
+            BackupRetentionCount = Math.Clamp(settings.BackupRetentionCount, 1, 100);
             WorkspaceRootPath = settings.WorkspaceRootPath ?? string.Empty;
 
             var tools = await _toolDetector.DetectToolsAsync();
@@ -130,6 +134,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 LaunchTools.Add(t);
             }
+
+            await RefreshBackupsAsync();
         }
         catch (Exception ex)
         {
@@ -180,6 +186,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         current.MinimizeToTrayOnClose = MinimizeToTrayOnClose;
         current.ShowTrayIcon = ShowTrayIcon;
         current.OfflineMode = OfflineMode;
+        current.BackupRetentionCount = Math.Clamp(BackupRetentionCount, 1, 100);
         current.WorkspaceRootPath = string.IsNullOrWhiteSpace(WorkspaceRootPath) ? null : WorkspaceRootPath.Trim();
         current.Theme = _themeService.CurrentThemeName;
         await _desktopSettings.SaveAsync(current);
@@ -472,11 +479,99 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public async Task RefreshBackupsAsync()
+    {
+        var items = await _store.ListBackupsAsync();
+        Backups.Clear();
+        foreach (var item in items)
+        {
+            Backups.Add(item);
+        }
+    }
+
+    [RelayCommand]
+    public async Task CreateBackupAsync()
+    {
+        try
+        {
+            var retention = Math.Clamp(BackupRetentionCount, 1, 100);
+            var settings = await _desktopSettings.LoadAsync();
+            settings.BackupRetentionCount = retention;
+            await _desktopSettings.SaveAsync(settings);
+
+            var path = await _store.CreateBackupAsync("manual", retention);
+            await RefreshBackupsAsync();
+
+            BackupStatusMessage = string.IsNullOrWhiteSpace(path)
+                ? "Backup skipped (no file-backed database)."
+                : $"Created backup '{Path.GetFileName(path)}'.";
+            _notifications.Notify("Backup created", BackupStatusMessage, StatusTone.Success);
+        }
+        catch (Exception ex)
+        {
+            BackupStatusMessage = ex.Message;
+            _notifications.Notify("Backup failed", ex.Message, StatusTone.Danger);
+        }
+    }
+
+    [RelayCommand]
+    public async Task RestoreBackupFromFileAsync()
+    {
+        var path = await _filePicker.PickOpenFileAsync(
+            "Select DevMaster Backup Database",
+            "SQLite Backups (*.db)|*.db|All Files (*.*)|*.*",
+            _paths.BackupsDirectory);
+        if (string.IsNullOrWhiteSpace(path)) return;
+
+        await RestoreBackupCoreAsync(path);
+    }
+
+    [RelayCommand]
+    public async Task RestoreBackupAsync(DatabaseBackupInfo? backup)
+    {
+        if (backup is null) return;
+        await RestoreBackupCoreAsync(backup.FullPath);
+    }
+
+    private async Task RestoreBackupCoreAsync(string backupFilePath)
+    {
+        try
+        {
+            var verification = await _store.VerifyBackupAsync(backupFilePath);
+            if (!verification.IsValid)
+            {
+                BackupStatusMessage = $"Backup rejected: {verification.Error ?? verification.Summary}";
+                _notifications.Notify("Invalid backup", BackupStatusMessage, StatusTone.Danger);
+                return;
+            }
+
+            var confirmed = await _dialogService.ConfirmAsync(
+                "Restore Database Backup",
+                $"Verified backup '{Path.GetFileName(backupFilePath)}' ({verification.Summary}).\n\nAn automatic backup of the current database will be taken before restoring. Continue?",
+                "Restore Backup",
+                isDangerous: true);
+            if (!confirmed) return;
+
+            var retention = Math.Clamp(BackupRetentionCount, 1, 100);
+            await _store.RestoreFromBackupAsync(backupFilePath, retention);
+            _session.NotifyProjectsCatalogChanged();
+            BackupStatusMessage = $"Restored database from '{Path.GetFileName(backupFilePath)}'.";
+            _notifications.Notify("Restore complete", BackupStatusMessage, StatusTone.Success);
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            BackupStatusMessage = ex.Message;
+            _notifications.Notify("Restore failed", ex.Message, StatusTone.Danger);
+        }
+    }
+
+    [RelayCommand]
     public async Task ResetAppDataAsync()
     {
         var confirmed = await _dialogService.ConfirmAsync(
             "Reset DevMaster Data",
-            "This will permanently clear all projects, scan history, install history, custom profiles, tool/path overrides, command approvals, cached metadata, logs, backups, exports, and reset preferences to defaults.\n\nFiles inside your local project folders will NOT be deleted.\n\nContinue?",
+            "This will permanently clear all projects, scan history, install history, custom profiles, tool/path overrides, command approvals, cached metadata, logs, exports, and reset preferences to defaults.\n\nAn automatic pre-reset database backup will be preserved, and files inside your local project folders will NOT be deleted.\n\nContinue?",
             "Reset Everything",
             isDangerous: true);
 
@@ -499,7 +594,6 @@ public sealed partial class SettingsViewModel : ObservableObject
 
             ClearDirectoryContents(_paths.LogsDirectory);
             ClearDirectoryContents(_paths.CacheDirectory);
-            ClearDirectoryContents(_paths.BackupsDirectory);
             ClearDirectoryContents(_paths.ExportsDirectory);
 
             _session.SelectedProjectId = null;

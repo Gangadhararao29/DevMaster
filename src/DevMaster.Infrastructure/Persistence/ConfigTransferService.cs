@@ -56,37 +56,45 @@ public sealed class ConfigTransferService : IConfigTransferService
 
         if (!merge)
         {
-            foreach (var oldProject in existing)
-            {
-                await _store.DeleteProjectAsync(oldProject.Id, oldProject.Revision, cancellationToken).ConfigureAwait(false);
-            }
-            existingById.Clear();
-            existingByName.Clear();
+            await _store.CreateBackupAsync("pre-import", cancellationToken: cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var incoming in preview.NormalizedConfig.Applications)
+        await _store.RunInTransactionAsync(async ct =>
         {
-            if (merge && (existingById.TryGetValue(incoming.Id, out var match) ||
-                          existingByName.TryGetValue(incoming.Name, out match)))
+            if (!merge)
             {
-                incoming.Id = match.Id;
-                await _store.UpdateProjectAsync(incoming, match.Revision, cancellationToken).ConfigureAwait(false);
-                updated++;
-            }
-            else
-            {
-                await _store.CreateProjectAsync(incoming, cancellationToken).ConfigureAwait(false);
-                imported++;
+                foreach (var oldProject in existing)
+                {
+                    await _store.DeleteProjectAsync(oldProject.Id, oldProject.Revision, ct).ConfigureAwait(false);
+                }
+                existingById.Clear();
+                existingByName.Clear();
             }
 
-            repos += incoming.Repositories.Count;
-            folders += incoming.Folders.Count;
-            envs += incoming.Environments.Count;
-            resources += incoming.Environments.Sum(e => e.Resources.Count);
-        }
+            foreach (var incoming in preview.NormalizedConfig.Applications)
+            {
+                if (merge && (existingById.TryGetValue(incoming.Id, out var match) ||
+                              existingByName.TryGetValue(incoming.Name, out match)))
+                {
+                    incoming.Id = match.Id;
+                    await _store.UpdateProjectAsync(incoming, match.Revision, ct).ConfigureAwait(false);
+                    updated++;
+                }
+                else
+                {
+                    await _store.CreateProjectAsync(incoming, ct).ConfigureAwait(false);
+                    imported++;
+                }
 
-        // Security rule: clear saved command approvals whenever config is imported.
-        await _store.ClearCommandApprovalsAsync(cancellationToken).ConfigureAwait(false);
+                repos += incoming.Repositories.Count;
+                folders += incoming.Folders.Count;
+                envs += incoming.Environments.Count;
+                resources += incoming.Environments.Sum(e => e.Resources.Count);
+            }
+
+            // Security rule: clear saved command approvals whenever config is imported.
+            await _store.ClearCommandApprovalsAsync(ct).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
 
         return new LegacyImportReport(
             Succeeded: true,
