@@ -43,6 +43,17 @@ public sealed class Phase5ScannerHealthWinGetCliTests : IDisposable
     }
 
     [Fact]
+    public async Task ToolPathOverrides_PreserveStableNodeToolId()
+    {
+        await _store.SetToolPathOverrideAsync("node", @"C:\tools\node.exe");
+
+        var overrides = await _store.GetToolPathOverridesAsync();
+
+        Assert.Equal(@"C:\tools\node.exe", overrides["node"]);
+        Assert.DoesNotContain("nodejs", overrides.Keys);
+    }
+
+    [Fact]
     public async Task WinGetExecutor_RefusesUnapprovedExecution()
     {
         var scanner = new ToolScanner(new ToolCatalogue(), _store, new EnvironmentHealthService(), new VersionFeedService(_store));

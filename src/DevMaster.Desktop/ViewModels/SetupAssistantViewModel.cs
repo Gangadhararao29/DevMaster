@@ -12,6 +12,7 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
 {
     private readonly IToolCatalogue _catalogue;
     private readonly IToolScanner _scanner;
+    private readonly IOfflineModeProvider _offlineModeProvider;
     private readonly IProjectAnalyzer _projectAnalyzer;
     private readonly IPlanGenerator _planGenerator;
     private readonly IWinGetActionExecutor _executor;
@@ -41,6 +42,7 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
     public SetupAssistantViewModel(
         IToolCatalogue catalogue,
         IToolScanner scanner,
+        IOfflineModeProvider offlineModeProvider,
         IProjectAnalyzer projectAnalyzer,
         IPlanGenerator planGenerator,
         IWinGetActionExecutor executor,
@@ -52,6 +54,7 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
     {
         _catalogue = catalogue;
         _scanner = scanner;
+        _offlineModeProvider = offlineModeProvider;
         _projectAnalyzer = projectAnalyzer;
         _planGenerator = planGenerator;
         _executor = executor;
@@ -152,7 +155,8 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
         IsWorking = true;
         try
         {
-            var scan = await _scanner.ScanAllAsync();
+            var offline = await _offlineModeProvider.IsOfflineAsync();
+            var scan = await _scanner.ScanAllAsync(offline: offline);
             var analysis = await _projectAnalyzer.AnalyzeAsync(_session.DoctorTargetProjectPath!, scan.Tools);
             var plan = _planGenerator.CreatePlan(analysis);
             await _store.SaveRemediationPlanAsync(plan, "project-remediation");

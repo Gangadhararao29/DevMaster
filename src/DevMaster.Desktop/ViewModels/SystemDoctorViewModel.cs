@@ -28,6 +28,7 @@ public sealed record ToolCardItem(
 public sealed partial class SystemDoctorViewModel : ObservableObject
 {
     private readonly IToolScanner _scanner;
+    private readonly IOfflineModeProvider _offlineModeProvider;
     private readonly IDevMasterStore _store;
     private readonly INavigationService _navigation;
     private readonly INotificationService _notifications;
@@ -61,12 +62,14 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
 
     public SystemDoctorViewModel(
         IToolScanner scanner,
+        IOfflineModeProvider offlineModeProvider,
         IDevMasterStore store,
         INavigationService navigation,
         INotificationService notifications,
         WorkspaceSessionState session)
     {
         _scanner = scanner;
+        _offlineModeProvider = offlineModeProvider;
         _store = store;
         _navigation = navigation;
         _notifications = notifications;
@@ -133,7 +136,8 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
         IsScanning = true;
         try
         {
-            var bundle = await _scanner.ScanAllAsync(forceRefresh, OfflineMode, ct);
+            var offline = OfflineMode || await _offlineModeProvider.IsOfflineAsync(ct);
+            var bundle = await _scanner.ScanAllAsync(forceRefresh, offline, ct);
             if (version != _scanVersion) return;
             IsCachedScan = bundle.FromCache;
             var localTime = DateTimeOffset.Parse(bundle.ScannedAt).LocalDateTime;

@@ -1,6 +1,6 @@
 # DevMaster — Feature Mapping & Migration Baseline (Phase 0)
 
-> **Status**: Phase 0 Audit Complete (Pending Review before Phase 1)  
+> **Status**: Historical feature mapping; the native migration is complete. Legacy data import is out of scope and no compatibility aliases are implemented.
 > **Source A**: `DevCompass` (`Gangadhararao29/DevCompass`, `main` @ `bdc6d23`)  
 > **Source B**: `dev-doctor` (`Gangadhararao29/dev-doctor`, `master` @ `aa38f47`)  
 > **Destination**: `Gangadhararao29/dev-doctor` → consolidated native .NET 10 WPF + XAML + C# solution (`DevMaster.sln`)
@@ -23,12 +23,11 @@ The following existing C# modules in `DevCompass.App` contain validated business
 | Existing DevCompass File | Target DevMaster Layer | Reuse Strategy & Required Changes |
 |---|---|---|
 | `Features/Storage/PathGuard.cs` | `DevMaster.Core` / `DevMaster.Infrastructure` | Reuse directly (`TryNormalizeRootPath`, `TryResolveInsideRoot`, `IsPathInside`, `IsSubPathOrEqual`, symlink/junction escape checks). |
-| `Features/Storage/Models.cs` | `DevMaster.Core` | Map `ApplicationRecord` → `ProjectRecord`, `RepositoryRecord`, `ProjectFolderRecord`, `EnvironmentRecord`, `ResourceRecord`, `CommandRecord`, `UserState`; retain import DTOs for legacy `config.json`/`state.json`. |
+| `Features/Storage/Models.cs` | `DevMaster.Core` | The project model informed `ProjectRecord`, `RepositoryRecord`, `ProjectFolderRecord`, `EnvironmentRecord`, `ResourceRecord`, and `CommandRecord`; legacy user-state import is not implemented. |
 | `Features/Storage/ConfigValidator.cs` | `DevMaster.Core` | Reuse validation, secret field/value detection (`IsSecretFieldName`, `HasSecretLikeValue`), URL scheme checks (`IsHttpOrHttpsUrl`), and export sanitization (`SanitizeConfigForExport`). |
-| `Features/Storage/ConfigMigrator.cs` | `DevMaster.Application` | Reuse legacy `MasterFolderScan` root inference and empty placeholder repo cleanup for DevCompass imports. |
-| `Features/Storage/PrototypeImporter.cs` | `DevMaster.Application` | Reuse `apps.json` (`DevApps.ps1`) prototype converter (`TryConvertPrototypeAppsJson`). |
-| `Features/Storage/AtomicFileWriter.cs` | `DevMaster.Infrastructure` | Reuse directly for atomic file writes (exports, `settings.json`, backups). |
-| `Features/Storage/StorageService.cs` | `DevMaster.Application` / `Infrastructure` | Adapt validation, backup/recovery, import preview, and merge/replace rules to SQLite persistence + JSON import/export. |
+| `Features/Storage/ConfigMigrator.cs` / `PrototypeImporter.cs` | Not included | Legacy fix-ups and `apps.json` conversion were removed; old data is not migrated. |
+| `Features/Storage/AtomicFileWriter.cs` | `DevMaster.Infrastructure` | Reuse directly for atomic file writes (exports, `settings.json`). SQLite backups use SQLite's backup API. |
+| `Features/Storage/StorageService.cs` | `DevMaster.Application` / `Infrastructure` | Current-format project config validation/import/export and SQLite backup/restore are implemented; legacy data migration is not. |
 | `Features/Discovery/ProjectDiscoveryService.cs` | `DevMaster.Application` / `Infrastructure` | Reuse `.git` multi-repo/monorepo discovery, ordinary folder inference, `.sln`/`.slnx`/`.csproj`/`package.json`/`.sqlproj` classification, and `SafeScriptNameRegex` / `DetectPackageManager`. |
 | `Features/Discovery/RepositoryReadmeService.cs` | `DevMaster.Application` / `Infrastructure` | Reuse README discovery, 2 MB / 5 MB limits, raster asset allowlist, and containment checks; replace `StatusCodes` / `ReadmeAccessException` HTTP status with domain enum `ReadmeErrorKind`. |
 | `Features/Launch/ToolDetector.cs` | `DevMaster.Infrastructure` | Merge IDE/launch tool detection (`vswhere.exe` for Visual Studio, `Code.exe`, `Ssms.exe`, `wt.exe`/PowerShell, `mstsc.exe`, `InetMgr.exe`) and `global.json` rollForward checker with Dev Doctor's `ToolScanner`. |
@@ -53,7 +52,7 @@ All modules under `src/DevDoctor.Core`, `src/DevDoctor.Infrastructure`, and `src
 
 | TypeScript Module (`dev-doctor`) | Target DevMaster Project & Namespace | Key Behaviours & Rules to Preserve |
 |---|---|---|
-| `Core/catalogue/tools.ts`, `Core/models/ToolDefinition.ts` | `DevMaster.Core.Tools` | Built-in 8 tools (`dotnet`, `nodejs`, `npm`, `git`, `vscode`, `python`, `docker`, `angular-cli`) + `parseToolCatalogue` validation; extended with DevCompass launch tools (`visualstudio`, `ssms`, `terminal`, `remotedesktop`, `iismanager`). |
+| `Core/catalogue/tools.ts`, `Core/models/ToolDefinition.ts` | `DevMaster.Core.Validation.ToolCatalogue` | The current built-in catalogue includes stable IDs such as `node`, `angular-cli`, `npm`, `git`, and `vscode`; native launch detection is handled separately. |
 | `Core/models/DetectionResult.ts` | `DevMaster.Core.Tools` | `DetectionStatus` (`Installed`, `Missing`, `Unknown`, `Unhealthy`, `Conflict`), `DetectedVersion` (`Sdk`, `Runtime`, `Cli`, `Source`, `VersionManager`, `InstallSource`, `Architecture`), `RuntimeHealthState`, `PathResolutionSummary`. |
 | `Core/detection/PathResolver.ts` | `DevMaster.Core.Tools` / `DevMaster.Application.SystemDoctor` | `discoverExecutables` (ordered `.exe`/`.cmd`/`.bat`), 0-byte `WindowsApps` alias stub filtering, `inferVersionManager` (`nvm`, `nvm-windows`, `fnm`, `volta`, `n`, `pyenv`, `mise`, `asdf`), `inferInstallSource`, `inferArchitecture`, `findBrokenPathEntries`, `analyzeEnvironmentPathDiagnostics` (`off-path`, `multiple-versions`, `registry-drift`, `store-alias-stub`, `missing-tool`, `broken-path-entry`, `path-conflict`, `unhealthy-tool`). |
 | `Core/detection/DotNetToolDetector.ts`, `NodeToolDetector.ts`, `GenericToolDetector.ts`, `ToolScanner.ts` | `DevMaster.Application.SystemDoctor` / `Infrastructure` | `--list-sdks`, `--list-runtimes`, `--version`; version-manager directory scanning; store alias error pattern detection; 30s TTL scan cache invalidated on installations/overrides. |
@@ -102,8 +101,8 @@ All modules under `src/DevDoctor.Core`, `src/DevDoctor.Infrastructure`, and `src
 | DC-15 | Repository runnable target scan (.NET / npm / pnpm / yarn) | `WorkspacePage.vue` / `POST /api/repositories/{id}/scan` | `ProjectDiscoveryService.ScanDirectoryAsync` | Project Workspace | `ProjectDiscoveryService` | `ProjectDiscoveryTests` |
 | DC-16 | Saved commands + explicit command approval hash | `CommandApprovalDialog.vue` / `POST /api/runs` | `RunCommandBuilder` | Project Workspace / Active Runs + `ApprovalDialog` | `RunCommandBuilder` | `RunManagerAndApprovalTests` |
 | DC-17 | Live process output + Job Object process-tree stop | `RunsPage.vue` / `GET /api/runs/{id}/output` | `RunManager`, `WindowsJobObject` | Active Runs (`TerminalOutput`) | `RunManager`, `WindowsJobObject` | `RunManagerAndApprovalTests` |
-| DC-18 | Config import/export (`config.json` & legacy `apps.json`) + preview | `SettingsPage.vue` / `GET /api/export`, `POST /api/import` | `StorageService`, `PrototypeImporter` | Settings (Import/Export) | `ConfigTransferService` | `PrototypeImporterTests` |
-| DC-19 | Config backups & corrupt config recovery | `SettingsPage.vue` / `GET /api/backups`, `POST /api/config/recover` | `StorageService` | Settings (Storage/Backups) | `BackupRecoveryService` | `StorageServiceTests` |
+| DC-18 | Current-format project config import/export + preview | `SettingsPage.vue` / `GET /api/export`, `POST /api/import` | `StorageService` | Settings (Import/Export) | `ConfigTransferService` (transactional merge/replace; no legacy format conversion) | Config transfer tests |
+| DC-19 | SQLite database backup and verified restore | `SettingsPage.vue` / historical backup endpoints | `StorageService` | Settings (Storage & Migration) | `DevMasterSqliteStore` (integrity/schema verification, retention, automatic pre-action backups) | Backup/restore tests |
 | DC-20 | Diagnostics snapshot & log tail | `SettingsPage.vue` / `GET /api/diagnostics` | `DiagnosticsEndpoints` | Settings (Diagnostics) | `DiagnosticsService` | `DiagnosticsTests` |
 | DC-21 | Single instance & System tray | `Program.cs`, `SingleInstanceManager`, `TrayApplicationContext` | `Host/*` | Desktop App Lifecycle & Tray | `SingleInstanceManager`, `TrayService` | `SingleInstanceManagerTests` |
 | DC-22 | Global Search (`Ctrl+K`) | `SearchModal.vue` | `compassStore` | Global Search & Command Palette (`Ctrl+K`) | `CommandPaletteViewModel` | `CommandPaletteTests` |
@@ -134,18 +133,17 @@ All modules under `src/DevDoctor.Core`, `src/DevDoctor.Infrastructure`, and `src
 
 ## 5. Unmapped / Changed / Ambiguous Features (For Review)
 
-1. **CLI `serve` subcommand (`dev-doctor`)**:
+1. **CLI `serve` subcommand (`dev-doctor`) — intentionally removed**:
    - `dev-doctor` includes `devdoctor serve [--port <port>]` to launch the Express + React local web server.
    - `DevCompass.md` Section 1 explicitly prohibits Express, Kestrel, local web servers, and browser UI.
-   - **Proposed Resolution**: Remove `serve` from `DevMaster.Cli`. Optionally provide `--help` note or `ui` command to launch `DevMaster.exe` if desired.
+   - **Resolution**: `serve` is absent from `DevMaster.Cli`; DevMaster has no browser host or web UI.
 2. **Built-in Profiles Count (4 vs 5)**:
    - `DevCompass.md` Section 9 lists 4 initial built-in profiles (`.NET Developer`, `Angular Developer`, `Full Stack Developer`, `DevOps Developer`).
    - `dev-doctor` currently ships **5** built-in profiles, including `Python Developer`.
    - **Proposed Resolution**: Preserve all 5 built-in profiles per the rule *"Do not silently drop an existing feature"*.
-3. **Tool ID Normalization Across Both Apps**:
-   - DevCompass uses `node`, `vsCode`, `visualStudio`, `ssms`, `terminal`, `remoteDesktop`, `iisManager`, `dotnet`.
-   - Dev Doctor uses `nodejs`, `vscode`, `dotnet`, `npm`, `git`, `python`, `docker`, `angular-cli` (and `ProjectAnalyzer` also checks `pnpm`, `yarn`, `java`, `gradle`, `kubectl`, `helm`).
-   - **Proposed Resolution**: Standardize canonical tool IDs (`dotnet`, `nodejs`, `npm`, `pnpm`, `yarn`, `git`, `vscode`, `visualstudio`, `ssms`, `terminal`, `remotedesktop`, `iismanager`, `python`, `docker`, `angular-cli`, `java`, `gradle`, `kubectl`, `helm`) and map legacy aliases (`node` → `nodejs`, `vsCode` → `vscode`, etc.) during DevCompass `state.json` import.
+3. **Stable Tool IDs**:
+   - DevMaster uses stable IDs such as `node`, `angular-cli`, `vscode`, `dotnet`, `npm`, and `git`.
+   - IDs are stored and used directly; no legacy ID mapping or `nodejs` alias is provided.
 4. **WinGet Execution Without `Microsoft.WinGet.Client` PowerShell Module**:
    - `dev-doctor` currently throws if `Microsoft.WinGet.Client` is not installed rather than falling back to `winget.exe`.
    - **Proposed Resolution**: Keep `Microsoft.WinGet.Client` `-Mode Silent` as primary when available, or confirm whether a controlled `winget.exe install/upgrade --silent --accept-*` fallback should be added for clean Windows 10/11 workstations.
@@ -163,6 +161,6 @@ All security invariants from both applications are preserved:
 - **Root-folder containment**: Canonical path normalization, `..` rejection, drive/root-relative rejection, symlink/junction reparse-point escape rejection (`PathGuard`).
 - **Read-only project analysis**: Bounded traversal (depth 3, 512 KB manifest / 8 MB lockfile, 200 files), symlink skip, zero automatic execution of `dotnet restore`, `npm install`, or project scripts.
 - **No shell string concatenation**: Always use `ProcessStartInfo.ArgumentList`, strict package/version regex validation, `ForbiddenShellChars` check before `.cmd` wrapper execution.
-- **Explicit approvals & fingerprints**: SHA-256 fingerprint over `(executable, arguments, workingDirectory)` for run commands; fresh approval required on DevCompass import; explicit `userApproved` confirmation for dependency updates and production SQL/IIS/RDP/folder launches; 15-min plan TTL and one-time execution guard for remediation actions.
+- **Explicit approvals & fingerprints**: SHA-256 fingerprint over `(executable, arguments, workingDirectory)` for run commands; config imports clear saved command approvals; explicit `userApproved` confirmation for dependency updates and production SQL/IIS/RDP/folder launches; 15-min plan TTL and one-time execution guard for remediation actions.
 - **Secret protection**: `ConfigValidator.IsSecretFieldName` & `HasSecretLikeValue` block secrets in project configs and strip credentials from exports/logs.
 - **Process tree safety**: Windows Job Objects (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) terminate entire child trees on Stop or app shutdown.

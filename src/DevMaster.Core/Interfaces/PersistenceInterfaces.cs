@@ -75,6 +75,7 @@ public interface IDevMasterStore
 
     // Full reset
     Task ResetAllDataAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    Task ResetAllDataAsync(int retentionCount, CancellationToken cancellationToken = default) => ResetAllDataAsync(cancellationToken);
 
     // Database Backup & Restore
     Task<string?> CreateBackupAsync(string reason = "manual", int retentionCount = 10, CancellationToken cancellationToken = default) =>
@@ -91,5 +92,6 @@ public interface IConfigTransferService
 {
     Task<ImportPreviewResult> PreviewImportAsync(string rawJson, bool merge = false, CancellationToken cancellationToken = default);
     Task<ConfigImportReport> ApplyImportAsync(string rawJson, bool merge = false, CancellationToken cancellationToken = default);
+    Task<ConfigImportReport> ApplyImportAsync(string rawJson, bool merge, int retentionCount, CancellationToken cancellationToken = default);
     Task<string> ExportSanitizedConfigJsonAsync(CancellationToken cancellationToken = default);
 }

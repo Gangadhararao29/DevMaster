@@ -16,10 +16,12 @@ public sealed class PackageMetadataService : IPackageMetadataService
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     private readonly IDevMasterStore _store;
+    private readonly HttpClient _httpClient;
 
-    public PackageMetadataService(IDevMasterStore store)
+    public PackageMetadataService(IDevMasterStore store, HttpClient? httpClient = null)
     {
         _store = store;
+        _httpClient = httpClient ?? SharedHttp;
     }
 
     public async Task<PackageMetadata> GetMetadataAsync(
@@ -86,13 +88,13 @@ public sealed class PackageMetadataService : IPackageMetadataService
         }
     }
 
-    private static async Task<PackageMetadata> FetchNpmMetadataAsync(string packageName, CancellationToken ct)
+    private async Task<PackageMetadata> FetchNpmMetadataAsync(string packageName, CancellationToken ct)
     {
         var encoded = Uri.EscapeDataString(packageName);
         using var req = new HttpRequestMessage(HttpMethod.Get, $"https://registry.npmjs.org/{encoded}");
         req.Headers.Accept.ParseAdd("application/vnd.npm.install-v1+json, application/json");
 
-        using var resp = await SharedHttp.SendAsync(req, ct).ConfigureAwait(false);
+        using var resp = await _httpClient.SendAsync(req, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         var raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
@@ -158,10 +160,10 @@ public sealed class PackageMetadataService : IPackageMetadataService
             FetchedAt: DateTimeOffset.UtcNow.ToString("O"));
     }
 
-    private static async Task<PackageMetadata> FetchNuGetMetadataAsync(string packageId, CancellationToken ct)
+    private async Task<PackageMetadata> FetchNuGetMetadataAsync(string packageId, CancellationToken ct)
     {
         var lower = Uri.EscapeDataString(packageId.ToLowerInvariant());
-        using var verResp = await SharedHttp.GetAsync($"https://api.nuget.org/v3-flatcontainer/{lower}/index.json", ct)
+        using var verResp = await _httpClient.GetAsync($"https://api.nuget.org/v3-flatcontainer/{lower}/index.json", ct)
             .ConfigureAwait(false);
         verResp.EnsureSuccessStatusCode();
         var raw = await verResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);

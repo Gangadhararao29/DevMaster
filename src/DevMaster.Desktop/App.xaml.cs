@@ -56,6 +56,7 @@ public partial class App : System.Windows.Application
 
         services.AddSingleton(paths);
         services.AddSingleton<IDesktopSettingsService, DesktopSettingsService>();
+        services.AddSingleton<IOfflineModeProvider, SavedOfflineModeProvider>();
         services.AddSingleton<IDevMasterStore, DevMasterSqliteStore>();
         services.AddSingleton<IConfigTransferService, ConfigTransferService>();
 

@@ -12,6 +12,7 @@ namespace DevMaster.Desktop.ViewModels;
 public sealed partial class ProjectDoctorViewModel : ObservableObject
 {
     private readonly IToolScanner _scanner;
+    private readonly IOfflineModeProvider _offlineModeProvider;
     private readonly IProjectAnalyzer _analyzer;
     private readonly IProjectDependencyAnalyzer _depAnalyzer;
     private readonly IDependencyExecutionService _depExecution;
@@ -51,6 +52,7 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
 
     public ProjectDoctorViewModel(
         IToolScanner scanner,
+        IOfflineModeProvider offlineModeProvider,
         IProjectAnalyzer analyzer,
         IProjectDependencyAnalyzer depAnalyzer,
         IDependencyExecutionService depExecution,
@@ -62,6 +64,7 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
         WorkspaceSessionState session)
     {
         _scanner = scanner;
+        _offlineModeProvider = offlineModeProvider;
         _analyzer = analyzer;
         _depAnalyzer = depAnalyzer;
         _depExecution = depExecution;
@@ -156,7 +159,8 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
         HeadlineTone = StatusTone.Info;
         try
         {
-            var scan = await _scanner.ScanAllAsync(forceRefresh: false, offline: OfflineMode, ct);
+            var offline = OfflineMode || await _offlineModeProvider.IsOfflineAsync(ct);
+            var scan = await _scanner.ScanAllAsync(forceRefresh: false, offline, ct);
             var analysis = await _analyzer.AnalyzeAsync(TargetFolder, scan.Tools, ct);
             if (version != _analysisVersion) return;
 
@@ -178,7 +182,7 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
                 PayloadJson: JsonSerializer.Serialize(analysis),
                 ProjectId: SelectedSavedProject?.Id), ct);
 
-            var depReport = await _depAnalyzer.AnalyzeAsync(TargetFolder, OfflineMode, ct);
+            var depReport = await _depAnalyzer.AnalyzeAsync(TargetFolder, offline, ct);
             if (version != _analysisVersion) return;
 
             DependencyReport = depReport;

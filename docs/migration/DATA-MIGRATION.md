@@ -1,37 +1,14 @@
-# DevMaster — Data Model & Migration Specification (Phase 0)
+# DevMaster — Data and Backup Policy
 
-> **Status**: Phase 0 Audit Complete (Pending Review before Phase 1)
+> **Status**: DevMaster data migration is intentionally out of scope. This document describes the native data model and current backup/restore behavior.
 
 ---
 
-## 1. Existing Persisted Data Formats
+## 1. Migration Scope
 
-### 1.1 Source A — DevCompass (`%LOCALAPPDATA%\DevCompass\`)
-1. **`config.json`** (`AppConfig`):
-   - `schemaVersion` (`int`, currently `1`)
-   - `revision` (`int`, optimistic concurrency counter)
-   - `applications[]` (`ApplicationRecord`):
-     - `id` (GUID string), `name`, `description`, `tags[]`, `notes`, `rootPath`
-     - `repositories[]` (`RepositoryRecord`): `id`, `name`, `type`, `gitHubUrl`, `defaultBranch`, `localPath`, `ide`, `commands[]` (`CommandRecord`: `id`, `label`, `executable`, `arguments[]`, `workingDirectory`)
-     - `folders[]` (`ProjectFolderRecord`): `id`, `name`, `localPath`, `kind`, `notes`
-     - `environments[]` (`EnvironmentRecord`): `id`, `name`, `order`, `isProduction`, `resources[]` (`ResourceRecord`: `id`, `kind`, `label`, `fields{}` dictionary, `notes`)
-2. **`state.json`** (`UserState`):
-   - `favourites[]`, `recentApplicationIds[]` (max 10), `lastSelectedApplicationId`, `lastSelectedEnvironmentByApp{}`
-   - `theme` (`light` | `dark`)
-   - `toolPaths{}` (tool ID → executable override path)
-   - `localRepositoryPathOverrides{}` (repo ID → local path override)
-   - `commandApprovals{}` (approvalKey → SHA-256 hash)
-3. **`backups\config-*.json`**: Up to 10 timestamped backups; plus `config.corrupt.*.json` / `state.corrupt.*.json` quarantine files.
-4. **Legacy prototype `apps.json`** (`DevApps.ps1`):
-   - `{ "apps": [ { "name", "repos": { "frontend", "backend", "sql", ... }, "environments": { "dev"|"qa"|"prod": { "url", "iisServer", "sqlServer", "database", ... } } } ] }`
+DevMaster is still in development, so data from DevCompass and Dev Doctor is not migrated. The application does not discover or import legacy `state.json`, legacy SQLite databases, or prototype `apps.json`; the unused legacy importer and config fix-up code have been removed.
 
-### 1.2 Source B — Dev Doctor (SQLite via `node:sqlite`)
-Current tables in Dev Doctor's SQLite database:
-1. `feed_cache` (`tool_id PK`, `payload_json`, `fetched_at`)
-2. `scan_history` (`id PK`, `scanned_at`, `kind`, `project_path`, `project_name`, `ready`, `summary`, `payload_json`)
-3. `installation_history` (`id PK`, `executed_at`, `plan_id`, `action_id`, `tool_id`, `package_id`, `target_version`, `status`, `summary`, `logs_json`)
-4. `custom_profiles` (`id PK`, `name`, `description`, `payload_json`, `updated_at`)
-5. `package_metadata_cache` (`cache_key PK`, `ecosystem`, `package_name`, `payload_json`, `fetched_at`)
+Settings retains import/export for the current DevMaster project-config JSON format. It is not a legacy data migration: it transfers project records only, validates the schema, and clears stored command approvals when applied.
 
 ---
 
@@ -41,7 +18,7 @@ Current tables in Dev Doctor's SQLite database:
 %LOCALAPPDATA%\DevMaster\
 ├── DevMaster.db        # Operational SQLite database (WAL mode, foreign_keys=ON)
 ├── settings.json       # Lightweight UI/shell preferences (window bounds, last screen, theme, DB path override)
-├── backups\            # Pre-migration & config/DB backups
+├── backups\            # Managed SQLite database backups
 ├── logs\               # Daily rolling logs (devmaster-YYYYMMDD.log)
 ├── cache\              # Optional local cache directory
 └── exports\            # Default local export directory
@@ -53,7 +30,7 @@ Managed via versioned migrations (`schema_migrations` table):
 | Table | Purpose | Key Columns & Relationships |
 |---|---|---|
 | `schema_migrations` | Schema version tracking | `version INTEGER PK`, `applied_at TEXT`, `description TEXT` |
-| `projects` | DevCompass applications | `id TEXT PK`, `name TEXT UNIQUE`, `description`, `tags_json`, `notes`, `root_path`, `is_favourite`, `last_opened_at`, `revision INTEGER`, `created_at`, `updated_at` |
+| `projects` | Managed projects | `id TEXT PK`, `name TEXT UNIQUE`, `description`, `tags_json`, `notes`, `root_path`, `is_favourite`, `last_opened_at`, `revision INTEGER`, `created_at`, `updated_at` |
 | `repositories` | Project repositories | `id TEXT PK`, `project_id TEXT FK -> projects(id) ON DELETE CASCADE`, `name`, `role`, `github_url`, `default_branch`, `local_path`, `preferred_ide`, `sort_order` |
 | `project_folders` | Non-git project folders | `id TEXT PK`, `project_id TEXT FK -> projects(id) ON DELETE CASCADE`, `name`, `local_path`, `kind`, `notes` |
 | `environments` | Project environments | `id TEXT PK`, `project_id TEXT FK -> projects(id) ON DELETE CASCADE`, `name`, `sort_order`, `is_production INTEGER` |
@@ -77,27 +54,18 @@ Managed via versioned migrations (`schema_migrations` table):
 
 ---
 
-## 3. Migration Rules
+## 3. Config Transfer, Backup, and Restore
 
-### 3.1 DevCompass Import (`%LOCALAPPDATA%\DevCompass\`)
-1. Detect `%LOCALAPPDATA%\DevCompass\config.json` and `state.json` (and support manual file selection in Settings).
-2. Backup target `DevMaster.db` before importing; never modify or delete original DevCompass files.
-3. Run `ConfigMigrator.MigrateInPlace` + `ConfigValidator.NormalizeAndValidateConfig` on the parsed `AppConfig`.
-4. Preview added, updated, unchanged, and invalid/rejected records before committing.
-5. Map:
-   - `ApplicationRecord` → `projects`
-   - `RepositoryRecord` → `repositories` + `saved_commands`
-   - `ProjectFolderRecord` → `project_folders`
-   - `EnvironmentRecord` → `environments` + `resources`
-   - `UserState.Favourites` / `RecentApplicationIds` / `LastSelectedApplicationId` / `LastSelectedEnvironmentByApp` → `projects` / `application_settings`
-   - `UserState.ToolPaths` → `tool_path_overrides` (normalizing legacy keys `node` → `nodejs`, `vsCode` → `vscode`, etc.)
-   - `UserState.LocalRepositoryPathOverrides` → `repository_path_overrides` (re-validating `PathGuard` root containment)
-   - **Security Rule**: Do **NOT** import `UserState.CommandApprovals`; require fresh approval under DevMaster.
-6. Commit inside a single SQLite transaction, verify inserted counts and foreign-key integrity, and present a structured migration report.
+### 3.1 Current-format project config transfer
 
-### 3.2 Dev Doctor Database Import
-1. Detect existing Dev Doctor SQLite DB (e.g., user-selected or `%LOCALAPPDATA%\DevDoctor\devdoctor.db` / legacy `.sqlite` path).
-2. Open read-only, inspect `sqlite_master` tables (`scan_history`, `installation_history`, `custom_profiles`, `feed_cache`, `package_metadata_cache`).
-3. Validate JSON payloads per row; quarantine/report corrupt rows without aborting valid records.
-4. Import transactionally (idempotent `INSERT OR IGNORE` / merge by ID), keeping original DB untouched.
-5. Backfill `profile_rules` from `custom_profiles.payload_json` and `project_analysis_history` from `project-check` entries where applicable.
+- Import accepts only a JSON object with an `applications` array and the supported schema version. Legacy formats are rejected rather than converted.
+- Imports can merge or replace. Replace-import takes an automatic pre-import database backup. Project changes and command-approval invalidation run in one SQLite transaction; a failure rolls the transaction back.
+- Export sanitizes project data before writing the current DevMaster config format.
+
+### 3.2 SQLite backups
+
+- Settings supports manual backup, restore from a listed backup or selected `.db` file, and a configurable retention count (1–100).
+- Backups are full SQLite database copies named `DevMaster.backup-<reason>-<timestamp>.db`. Managed backups are pruned to the configured count.
+- Before a restore changes the active database, DevMaster opens the candidate read-only, runs `PRAGMA integrity_check`, verifies required DevMaster tables, and checks that its schema version is supported.
+- An automatic pre-restore backup is made before replacement. Reset and replace-import also take pre-action backups.
+- This differs from DevCompass's historical JSON config backups/quarantine: DevMaster backs up its whole SQLite database and verifies it before restore. These backups do not import DevCompass or Dev Doctor data.

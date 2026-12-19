@@ -1,5 +1,7 @@
 # Dev Doctor — Baseline Audit & Identified Gaps
 
+> Historical pre-migration source snapshot. DevMaster uses the stable tool ID `node`; the source project's `nodejs` ID is not migrated or aliased.
+
 ## Current Baseline Behaviour
 - **Architecture**: Clean 4-layer separation (`DevDoctor.Core`, `DevDoctor.Infrastructure`, `DevDoctor.App`, `DevDoctor.Cli`) with React 19 + Tailwind CSS 4 UI and `node:sqlite` storage.
 - **Tests & Build**: 8 Vitest test files (18 tests) pass; `tsc --noEmit` and `vite build` succeed.

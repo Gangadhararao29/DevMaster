@@ -37,6 +37,15 @@ public sealed class ConfigTransferService : IConfigTransferService
         bool merge = false,
         CancellationToken cancellationToken = default)
     {
+        return await ApplyImportAsync(rawJson, merge, 10, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ConfigImportReport> ApplyImportAsync(
+        string rawJson,
+        bool merge,
+        int retentionCount,
+        CancellationToken cancellationToken = default)
+    {
         var existing = await _store.ListProjectsAsync(cancellationToken).ConfigureAwait(false);
         var preview = BuildImportPreview(rawJson, existing, merge);
         if (!preview.IsValid || preview.NormalizedConfig is null)
@@ -56,7 +65,7 @@ public sealed class ConfigTransferService : IConfigTransferService
 
         if (!merge)
         {
-            await _store.CreateBackupAsync("pre-import", cancellationToken: cancellationToken).ConfigureAwait(false);
+            await _store.CreateBackupAsync("pre-import", retentionCount, cancellationToken).ConfigureAwait(false);
         }
 
         await _store.RunInTransactionAsync(async ct =>

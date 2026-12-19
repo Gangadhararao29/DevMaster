@@ -70,14 +70,17 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
     }
 
-    public async Task ResetAllDataAsync(CancellationToken cancellationToken = default)
+    public Task ResetAllDataAsync(CancellationToken cancellationToken = default) =>
+        ResetAllDataAsync(10, cancellationToken);
+
+    public async Task ResetAllDataAsync(int retentionCount, CancellationToken cancellationToken = default)
     {
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (_ambientTx.Value is null)
             {
-                CreateBackupCore("pre-reset", 10);
+                CreateBackupCore("pre-reset", retentionCount);
             }
 
             ExecuteWithConnection(conn =>
@@ -1796,8 +1799,20 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         }
 
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        string? preservedSource = null;
         try
         {
+            var sourceFullPath = Path.GetFullPath(backupFilePath);
+            var backupsFullPath = !string.IsNullOrWhiteSpace(_backupsDir)
+                ? Path.GetFullPath(_backupsDir)
+                : null;
+            if (backupsFullPath is not null &&
+                sourceFullPath.StartsWith(backupsFullPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                preservedSource = Path.Combine(Path.GetTempPath(), $"devmaster-restore-{Guid.NewGuid():N}.db");
+                File.Copy(sourceFullPath, preservedSource, overwrite: true);
+            }
+
             CreateBackupCore("pre-restore", retentionCount);
 
             SqliteConnection.ClearAllPools();
@@ -1810,11 +1825,15 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
                 Directory.CreateDirectory(dir);
             }
 
-            File.Copy(backupFilePath, _dbPath, overwrite: true);
+            File.Copy(preservedSource ?? backupFilePath, _dbPath, overwrite: true);
             DatabaseMigrator.ApplyPendingMigrations(_dbPath, _backupsDir);
         }
         finally
         {
+            if (preservedSource is not null)
+            {
+                try { File.Delete(preservedSource); } catch { }
+            }
             if (gateAcquired) _gate.Release();
         }
     }

@@ -13,6 +13,7 @@ namespace DevMaster.Desktop.ViewModels;
 public sealed partial class ReportsViewModel : ObservableObject
 {
     private readonly IToolScanner _scanner;
+    private readonly IOfflineModeProvider _offlineModeProvider;
     private readonly IProjectAnalyzer _projectAnalyzer;
     private readonly IProjectDependencyAnalyzer _depAnalyzer;
     private readonly IDevelopmentProfileService _profileService;
@@ -39,6 +40,7 @@ public sealed partial class ReportsViewModel : ObservableObject
 
     public ReportsViewModel(
         IToolScanner scanner,
+        IOfflineModeProvider offlineModeProvider,
         IProjectAnalyzer projectAnalyzer,
         IProjectDependencyAnalyzer depAnalyzer,
         IDevelopmentProfileService profileService,
@@ -51,6 +53,7 @@ public sealed partial class ReportsViewModel : ObservableObject
         AppPaths paths)
     {
         _scanner = scanner;
+        _offlineModeProvider = offlineModeProvider;
         _projectAnalyzer = projectAnalyzer;
         _depAnalyzer = depAnalyzer;
         _profileService = profileService;
@@ -91,7 +94,8 @@ public sealed partial class ReportsViewModel : ObservableObject
         IsGenerating = true;
         try
         {
-            var scan = await _scanner.ScanAllAsync();
+            var offline = await _offlineModeProvider.IsOfflineAsync();
+            var scan = await _scanner.ScanAllAsync(offline: offline);
             ProjectAnalysisReport? projectReport = null;
             DependencyAnalysisReport? depReport = null;
 
@@ -100,7 +104,7 @@ public sealed partial class ReportsViewModel : ObservableObject
                 projectReport = await _projectAnalyzer.AnalyzeAsync(SelectedProject.RootPath, scan.Tools);
                 if (IncludeDependencies)
                 {
-                    depReport = await _depAnalyzer.AnalyzeAsync(SelectedProject.RootPath);
+                    depReport = await _depAnalyzer.AnalyzeAsync(SelectedProject.RootPath, offline);
                 }
             }
 

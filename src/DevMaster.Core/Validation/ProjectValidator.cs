@@ -626,16 +626,7 @@ public static partial class ProjectValidator
 
     public static string NormalizeToolId(string rawToolId)
     {
-        var trimmed = rawToolId?.Trim() ?? string.Empty;
-        return trimmed.ToLowerInvariant() switch
-        {
-            "node" => "nodejs",
-            "vscode" => "vscode",
-            "visualstudio" => "visualstudio",
-            "remotedesktop" => "remotedesktop",
-            "iismanager" => "iismanager",
-            _ => trimmed.ToLowerInvariant()
-        };
+        return rawToolId?.Trim().ToLowerInvariant() ?? string.Empty;
     }
 
     private static string NormalizeIdeValue(string? rawIde)

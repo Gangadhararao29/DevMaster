@@ -12,6 +12,7 @@ public sealed partial class OverviewViewModel : ObservableObject
 {
     private readonly IDevMasterStore _store;
     private readonly IDesktopSettingsService _desktopSettings;
+    private readonly IOfflineModeProvider _offlineModeProvider;
     private readonly IToolScanner _scanner;
     private readonly IRunManager _runManager;
     private readonly IDialogService _dialogService;
@@ -42,6 +43,7 @@ public sealed partial class OverviewViewModel : ObservableObject
     public OverviewViewModel(
         IDevMasterStore store,
         IDesktopSettingsService desktopSettings,
+        IOfflineModeProvider offlineModeProvider,
         IToolScanner scanner,
         IRunManager runManager,
         IDialogService dialogService,
@@ -52,6 +54,7 @@ public sealed partial class OverviewViewModel : ObservableObject
     {
         _store = store;
         _desktopSettings = desktopSettings;
+        _offlineModeProvider = offlineModeProvider;
         _scanner = scanner;
         _runManager = runManager;
         _dialogService = dialogService;
@@ -122,7 +125,8 @@ public sealed partial class OverviewViewModel : ObservableObject
     {
         try
         {
-            var bundle = await _scanner.ScanAllAsync(forceRefresh: true);
+            var offline = await _offlineModeProvider.IsOfflineAsync();
+            var bundle = await _scanner.ScanAllAsync(forceRefresh: true, offline: offline);
             UpdateToolMetrics(bundle.Tools);
             WorkstationHealthValue = bundle.Health.OverallStatus.ToString();
             WorkstationHealthDetail = bundle.Health.Summary;

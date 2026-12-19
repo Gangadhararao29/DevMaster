@@ -1,6 +1,6 @@
 # DevMaster — UI Navigation & Screen Map (Phase 0)
 
-> **Status**: Phase 0 Audit Complete (Pending Review before Phase 1)
+> **Status**: Historical UI mapping; native DevMaster implementation is complete. Legacy data import is out of scope.
 
 ---
 
@@ -42,7 +42,7 @@
 | 8 | **Setup Assistant** | Dev Doctor `SetupAssistantView.tsx` (Remediation half) | `SetupAssistantViewModel` — Left: Tool picker, version selector / recommended, availability check, install/update plan builder; Right: Current vs target version, exact command preview, risk/admin badge, lifecycle buckets (Pending Approval, Running, Verified, Failed, Cancelled, Investigation Required), `TerminalOutput` logs, Approve & Execute, Cancel, Retry, Verify. |
 | 9 | **Profiles** | Dev Doctor `SetupAssistantView.tsx` (Profiles half) | `ProfilesViewModel` — Built-in (`.NET`, `Angular`, `Full Stack`, `DevOps`, `Python`) + Custom profiles; Readiness summary, required/optional tool checks, Check Profile, Create/Duplicate/Edit custom profile, Export/Import profile JSON, "Open Missing Tools in Setup Assistant". |
 | 10 | **History & Reports** | Dev Doctor `HistoryExportView.tsx` | `HistoryViewModel`, `ReportsViewModel` — Searchable/filterable History list (Machine scans, Project checks, Profile checks, Installations, Dependency audits) with expandable details; Machine Scan Diff comparison (Added/Removed/Version changed); Export panel (JSON, Markdown, WinGet DSC YAML, Team Manifest) with preview & atomic save. |
-| 11 | **Settings** | DevCompass `SettingsPage.vue` | `SettingsViewModel` — 6 sections: General (Theme, Startup, Tray, Default project/IDE), Developer Tools (detected tools + path overrides), Storage (DB/Config/Backup/Logs paths + Backup/Restore), Import/Export (DevCompass config, legacy `apps.json`, Dev Doctor DB, profiles, export sanitized config with preview), Diagnostics (versions, OS, DB status, log tail, copy diagnostics), Advanced (offline mode, cache TTLs, history retention, scan exclusions, output retention). |
+| 11 | **Settings** | DevCompass `SettingsPage.vue` | `SettingsViewModel` — General preferences (Theme, Startup, Tray, offline mode), Developer Tools (detected tools + path overrides), Storage & Migration (current DevMaster config import/export, SQLite backup/restore with verification and retention, reset), and Diagnostics (versions, OS, DB status, log tail, copy diagnostics). Legacy DevCompass/Dev Doctor data import is not provided. |
 
 ---
 

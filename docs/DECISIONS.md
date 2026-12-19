@@ -1,5 +1,7 @@
 # Dev Doctor — Architecture & Design Decisions
 
+> Historical pre-migration source decisions. DevMaster is the native C# / WPF application and uses the stable tool ID `node`, not the source project's `nodejs` ID.
+
 ## 1. Runtime Adaptation: TypeScript on Node.js 22 (Phase 0)
 - **Decision**: Implement Dev Doctor's Core, Infrastructure, CLI, and Express 4 + React 19 workbench in TypeScript on Node.js 22 with Vitest, with Windows distribution targeting Node.js Single Executable Application (`devdoctor.exe` via `sea-prep.blob` + `postject`) plus a `.bat` launcher.
 - **Rationale**: Node.js 22 provides built-in SQLite (`node:sqlite`), SEA support, and unifies backend, CLI, and React frontend without external runtime dependencies or native addon build chains.

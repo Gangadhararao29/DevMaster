@@ -487,6 +487,74 @@ public sealed class Phase1ReliabilityTests
         }
     }
 
+    [Fact]
+    public async Task ResetAllDataAsync_AutomaticBackupUsesConfiguredRetention()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"devmaster-reset-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var paths = new AppPaths(tempDir);
+            paths.EnsureCreated();
+            using var store = new DevMasterSqliteStore(paths);
+
+            await store.CreateProjectAsync(new ProjectRecord { Id = "before-reset", Name = "Before Reset" });
+            Assert.NotNull(await store.CreateBackupAsync("manual-one", retentionCount: 3));
+            Assert.NotNull(await store.CreateBackupAsync("manual-two", retentionCount: 3));
+
+            await store.ResetAllDataAsync(retentionCount: 1);
+
+            var managedBackups = (await store.ListBackupsAsync())
+                .Where(b => b.FileName.StartsWith("DevMaster.backup-", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var preResetBackup = Assert.Single(managedBackups);
+            Assert.Contains("pre-reset", preResetBackup.FileName, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(await store.ListProjectsAsync());
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task RestoreFromOlderManagedBackup_PreservesSourceWhenRetentionPrunesIt()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"devmaster-old-restore-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var paths = new AppPaths(tempDir);
+            paths.EnsureCreated();
+            using var store = new DevMasterSqliteStore(paths);
+
+            await store.CreateProjectAsync(new ProjectRecord { Id = "old-project", Name = "Old Project" });
+            var oldBackup = await store.CreateBackupAsync("old-source", retentionCount: 10);
+            Assert.NotNull(oldBackup);
+
+            await store.CreateProjectAsync(new ProjectRecord { Id = "new-project", Name = "New Project" });
+            Assert.NotNull(await store.CreateBackupAsync("new-source", retentionCount: 10));
+
+            await store.RestoreFromBackupAsync(oldBackup!, retentionCount: 1);
+
+            var projects = await store.ListProjectsAsync();
+            Assert.Contains(projects, p => p.Id == "old-project");
+            Assert.DoesNotContain(projects, p => p.Id == "new-project");
+
+            var managedBackups = (await store.ListBackupsAsync())
+                .Where(b => b.FileName.StartsWith("DevMaster.backup-", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            Assert.Single(managedBackups);
+            Assert.Contains("pre-restore", managedBackups[0].FileName, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
     private sealed class FailOnCreateProjectStore(IDevMasterStore inner) : IDevMasterStore
     {
         public Task<IReadOnlyList<ProjectRecord>> ListProjectsAsync(CancellationToken cancellationToken = default) =>

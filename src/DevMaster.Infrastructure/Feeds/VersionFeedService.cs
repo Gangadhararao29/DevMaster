@@ -14,10 +14,12 @@ public sealed class VersionFeedService : IVersionFeedService
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(8) };
 
     private readonly IDevMasterStore _store;
+    private readonly HttpClient _httpClient;
 
-    public VersionFeedService(IDevMasterStore store)
+    public VersionFeedService(IDevMasterStore store, HttpClient? httpClient = null)
     {
         _store = store;
+        _httpClient = httpClient ?? SharedHttp;
     }
 
     public async Task<VersionFeedSnapshot> GetFeedsAsync(
@@ -85,10 +87,10 @@ public sealed class VersionFeedService : IVersionFeedService
         }
     }
 
-    private static async Task<ToolReleaseInfo> FetchDotNetFeedAsync(CancellationToken ct)
+    private async Task<ToolReleaseInfo> FetchDotNetFeedAsync(CancellationToken ct)
     {
         const string url = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json";
-        using var resp = await SharedHttp.GetAsync(url, ct).ConfigureAwait(false);
+        using var resp = await _httpClient.GetAsync(url, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         var raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
@@ -120,10 +122,10 @@ public sealed class VersionFeedService : IVersionFeedService
         return new ToolReleaseInfo("dotnet", latestSdk, ltsSdk, ltsLabel, "dotnet.microsoft.com", false, DateTimeOffset.UtcNow.ToString("O"));
     }
 
-    private static async Task<ToolReleaseInfo> FetchNodeFeedAsync(CancellationToken ct)
+    private async Task<ToolReleaseInfo> FetchNodeFeedAsync(CancellationToken ct)
     {
         const string url = "https://nodejs.org/dist/index.json";
-        using var resp = await SharedHttp.GetAsync(url, ct).ConfigureAwait(false);
+        using var resp = await _httpClient.GetAsync(url, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         var raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 

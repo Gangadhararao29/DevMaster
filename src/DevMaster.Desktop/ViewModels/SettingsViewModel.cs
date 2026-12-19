@@ -399,7 +399,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return;
             }
 
-            var report = await _transferService.ApplyImportAsync(raw, merge: true);
+            var retention = Math.Clamp(BackupRetentionCount, 1, 100);
+            var report = await _transferService.ApplyImportAsync(raw, merge: true, retentionCount: retention);
             _session.NotifyProjectsCatalogChanged();
             ImportStatusMessage = $"Imported {report.ProjectsImported} new and {report.ProjectsUpdated} updated project(s).";
             _notifications.Notify("Import succeeded", ImportStatusMessage, StatusTone.Success);
@@ -584,7 +585,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         try
         {
-            await _store.ResetAllDataAsync();
+            var retention = Math.Clamp(BackupRetentionCount, 1, 100);
+            await _store.ResetAllDataAsync(retention);
 
             var defaults = new DesktopSettings();
             await _desktopSettings.SaveAsync(defaults);

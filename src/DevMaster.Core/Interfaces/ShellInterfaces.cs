@@ -19,6 +19,11 @@ public interface IDesktopSettingsService
     Task SaveAsync(DesktopSettings settings, CancellationToken cancellationToken = default);
 }
 
+public interface IOfflineModeProvider
+{
+    Task<bool> IsOfflineAsync(CancellationToken cancellationToken = default);
+}
+
 public interface IRunTracker
 {
     int ActiveRunCount { get; }

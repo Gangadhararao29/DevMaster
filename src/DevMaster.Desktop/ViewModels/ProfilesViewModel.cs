@@ -36,6 +36,7 @@ public sealed partial class ProfilesViewModel : ObservableObject
 {
     private readonly IDevelopmentProfileService _profileService;
     private readonly IToolScanner _scanner;
+    private readonly IOfflineModeProvider _offlineModeProvider;
     private readonly IFilePicker _filePicker;
     private readonly INavigationService _navigation;
     private readonly INotificationService _notifications;
@@ -66,6 +67,7 @@ public sealed partial class ProfilesViewModel : ObservableObject
     public ProfilesViewModel(
         IDevelopmentProfileService profileService,
         IToolScanner scanner,
+        IOfflineModeProvider offlineModeProvider,
         IFilePicker filePicker,
         INavigationService navigation,
         INotificationService notifications,
@@ -73,6 +75,7 @@ public sealed partial class ProfilesViewModel : ObservableObject
     {
         _profileService = profileService;
         _scanner = scanner;
+        _offlineModeProvider = offlineModeProvider;
         _filePicker = filePicker;
         _navigation = navigation;
         _notifications = notifications;
@@ -122,7 +125,8 @@ public sealed partial class ProfilesViewModel : ObservableObject
         IsChecking = true;
         try
         {
-            var scan = await _scanner.ScanAllAsync();
+            var offline = await _offlineModeProvider.IsOfflineAsync();
+            var scan = await _scanner.ScanAllAsync(offline: offline);
             var report = _profileService.ValidateProfile(SelectedProfile, scan.Tools);
             ValidationReport = report;
             CheckItems.Clear();
