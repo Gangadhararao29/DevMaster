@@ -183,7 +183,21 @@ public sealed record DiagnosticsSummary(
     int ActiveRunCount,
     string? LatestLogFile,
     IReadOnlyList<string> RecentLogLines,
-    IReadOnlyList<LaunchToolStatus> LaunchTools);
+    IReadOnlyList<LaunchToolStatus> LaunchTools,
+    IReadOnlyList<LogFileInfo> LogFiles);
+
+public sealed record LogFileInfo(
+    string FileName,
+    string FullPath,
+    long SizeBytes,
+    DateTimeOffset LastWriteTime,
+    int LineCount,
+    int TraceCount,
+    int DebugCount,
+    int InformationCount,
+    int WarningCount,
+    int ErrorCount,
+    int FatalCount);
 
 public sealed record SampleProjectCreateResult(
     ProjectRecord Project,

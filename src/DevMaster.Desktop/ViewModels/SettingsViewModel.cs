@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -43,12 +44,17 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _importStatusMessage = string.Empty;
     [ObservableProperty] private string _backupStatusMessage = string.Empty;
     [ObservableProperty] private string _selectedCategory = "General";
+    [ObservableProperty] private string _logSearchText = string.Empty;
+    [ObservableProperty] private string _logLevelFilter = "All";
 
-    public IReadOnlyList<string> Categories { get; } = ["General", "Developer Tools", "Storage & Migration", "Diagnostics"];
+    public IReadOnlyList<string> Categories { get; } = ["General", "Developer Tools", "Storage & Migration", "Diagnostics", "Logs"];
+    public IReadOnlyList<string> LogLevelFilters { get; } = ["All", "Fatal", "Error", "Warning", "Information", "Debug", "Trace"];
+    public ObservableCollection<string> FilteredRecentLogLines { get; } = [];
     public bool IsGeneralCategory => SelectedCategory == "General";
     public bool IsDeveloperToolsCategory => SelectedCategory == "Developer Tools";
     public bool IsStorageCategory => SelectedCategory == "Storage & Migration";
     public bool IsDiagnosticsCategory => SelectedCategory == "Diagnostics";
+    public bool IsLogsCategory => SelectedCategory == "Logs";
 
     partial void OnSelectedCategoryChanged(string value)
     {
@@ -56,12 +62,17 @@ public sealed partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDeveloperToolsCategory));
         OnPropertyChanged(nameof(IsStorageCategory));
         OnPropertyChanged(nameof(IsDiagnosticsCategory));
+        OnPropertyChanged(nameof(IsLogsCategory));
 
-        if (value == "Diagnostics" && Diagnostics is null && !IsLoadingDiagnostics)
+        if ((value == "Diagnostics" || value == "Logs") && Diagnostics is null && !IsLoadingDiagnostics)
         {
             _ = RefreshDiagnosticsAsync();
         }
     }
+
+    partial void OnLogSearchTextChanged(string value) => UpdateFilteredLogLines();
+
+    partial void OnLogLevelFilterChanged(string value) => UpdateFilteredLogLines();
 
     public ObservableCollection<LaunchToolStatus> LaunchTools { get; } = [];
     public ObservableCollection<DatabaseBackupInfo> Backups { get; } = [];
@@ -158,6 +169,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             Diagnostics = await _diagnosticsService.GetDiagnosticsAsync();
+            UpdateFilteredLogLines();
         }
         catch (Exception ex)
         {
@@ -167,6 +179,59 @@ public sealed partial class SettingsViewModel : ObservableObject
         finally
         {
             IsLoadingDiagnostics = false;
+        }
+    }
+
+    private void UpdateFilteredLogLines()
+    {
+        FilteredRecentLogLines.Clear();
+        if (Diagnostics is null) return;
+
+        foreach (var line in Diagnostics.RecentLogLines)
+        {
+            if (!string.IsNullOrWhiteSpace(LogSearchText) &&
+                line.Contains(LogSearchText, StringComparison.OrdinalIgnoreCase) == false)
+            {
+                continue;
+            }
+
+            if (LogLevelFilter != "All")
+            {
+                var token = LogLevelFilter switch
+                {
+                    "Fatal" => "FTL",
+                    "Error" => "ERR",
+                    "Warning" => "WRN",
+                    "Information" => "INF",
+                    "Debug" => "DBG",
+                    "Trace" => "TRC",
+                    _ => null
+                };
+                if (token is not null && !line.Contains($"[{token}]", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+
+            FilteredRecentLogLines.Add(line);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenLogsFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(_paths.LogsDirectory);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = _paths.LogsDirectory,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("Could not open logs folder", ex.Message, StatusTone.Danger);
         }
     }
 

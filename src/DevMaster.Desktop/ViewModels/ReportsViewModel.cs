@@ -33,6 +33,7 @@ public sealed partial class ReportsViewModel : ObservableObject
     [ObservableProperty] private bool _includeProfile;
     [ObservableProperty] private bool _isGenerating;
     [ObservableProperty] private string _previewContent = string.Empty;
+    [ObservableProperty] private string _previewStatus = "No report generated";
 
     public IReadOnlyList<string> FormatOptions { get; } = ["Markdown", "JSON", "WinGet DSC YAML", "Team Manifest JSON"];
     public ObservableCollection<ProjectRecord> Projects { get; } = [];
@@ -92,6 +93,8 @@ public sealed partial class ReportsViewModel : ObservableObject
     public async Task GeneratePreviewAsync()
     {
         IsGenerating = true;
+        PreviewContent = string.Empty;
+        PreviewStatus = "Generating report...";
         try
         {
             var offline = await _offlineModeProvider.IsOfflineAsync();
@@ -99,9 +102,12 @@ public sealed partial class ReportsViewModel : ObservableObject
             ProjectAnalysisReport? projectReport = null;
             DependencyAnalysisReport? depReport = null;
 
-            if (IncludeProject && SelectedProject is not null && Directory.Exists(SelectedProject.RootPath))
+            if (SelectedProject is not null && Directory.Exists(SelectedProject.RootPath))
             {
-                projectReport = await _projectAnalyzer.AnalyzeAsync(SelectedProject.RootPath, scan.Tools);
+                if (IncludeProject)
+                {
+                    projectReport = await _projectAnalyzer.AnalyzeAsync(SelectedProject.RootPath, scan.Tools);
+                }
                 if (IncludeDependencies)
                 {
                     depReport = await _depAnalyzer.AnalyzeAsync(SelectedProject.RootPath, offline);
@@ -118,9 +124,12 @@ public sealed partial class ReportsViewModel : ObservableObject
             };
 
             PreviewContent = _exporter.Export(format, scan.Tools, scan.Health, projectReport, depReport, profile);
+            var lineCount = PreviewContent.Split('\n').Length;
+            PreviewStatus = $"Ready - {lineCount} lines - {SelectedFormat}";
         }
         catch (Exception ex)
         {
+            PreviewStatus = "Report generation failed";
             _notifications.Notify("Report generation failed", ex.Message, StatusTone.Danger);
         }
         finally
@@ -144,6 +153,7 @@ public sealed partial class ReportsViewModel : ObservableObject
         {
             await GeneratePreviewAsync();
         }
+        if (string.IsNullOrWhiteSpace(PreviewContent)) return;
 
         var (ext, defaultName) = SelectedFormat switch
         {

@@ -144,6 +144,9 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
         _singleInstance = new SingleInstanceManager();
         if (!_singleInstance.TryAcquireOrNotifyExisting())
@@ -156,6 +159,7 @@ public partial class App : System.Windows.Application
         {
             _serviceProvider = BuildServiceProvider();
             _serilogLogger = _serviceProvider.GetRequiredService<Serilog.Core.Logger>();
+            _serilogLogger.Information("DevMaster startup beginning; version {Version}", DevMasterInfo.Version);
 
             var settingsService = _serviceProvider.GetRequiredService<IDesktopSettingsService>();
             var settings = await settingsService.LoadAsync();
@@ -186,6 +190,7 @@ public partial class App : System.Windows.Application
             });
 
             mainWindow.Show();
+            _serilogLogger.Information("DevMaster main window started successfully.");
         }
         catch (Exception ex)
         {
@@ -197,6 +202,25 @@ public partial class App : System.Windows.Application
                 MessageBoxImage.Error);
             Shutdown(1);
         }
+    }
+
+    private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        _serilogLogger?.Fatal(e.Exception, "DevMaster encountered an unhandled UI exception.");
+    }
+
+    private void OnCurrentDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        if (e.ExceptionObject is Exception ex)
+        {
+            _serilogLogger?.Fatal(ex, "DevMaster encountered an unhandled process exception.");
+        }
+    }
+
+    private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        _serilogLogger?.Fatal(e.Exception, "DevMaster encountered an unhandled task exception.");
+        e.SetObserved();
     }
 
     protected override async void OnExit(ExitEventArgs e)
@@ -212,6 +236,7 @@ public partial class App : System.Windows.Application
                     await runTracker.StopAllAsync(cts.Token);
                 }
 
+                _serilogLogger?.Information("DevMaster shutdown completed.");
                 await _serviceProvider.DisposeAsync();
             }
         }

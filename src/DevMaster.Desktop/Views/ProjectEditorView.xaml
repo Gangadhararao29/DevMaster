@@ -204,6 +204,7 @@
                                                 <ComboBoxItem Content="docs" />
                                                 <ComboBoxItem Content="scripts" />
                                                 <ComboBoxItem Content="config" />
+                                                <ComboBoxItem Content="database" />
                                                 <ComboBoxItem Content="other" />
                                             </ComboBox>
                                             <TextBox Grid.Column="4" Text="{Binding LocalPath, UpdateSourceTrigger=PropertyChanged}" />

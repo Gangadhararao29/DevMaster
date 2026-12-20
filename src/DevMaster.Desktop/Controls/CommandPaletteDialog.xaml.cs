@@ -9,6 +9,8 @@ public partial class CommandPaletteDialog : FluentWindow
 {
     private readonly ICommandPaletteService _paletteService;
     private IReadOnlyList<CommandPaletteItem> _items = [];
+    private Window? _ownerWindow;
+    private bool _isClosing;
 
     public CommandPaletteItem? SelectedCommand { get; private set; }
 
@@ -30,6 +32,63 @@ public partial class CommandPaletteDialog : FluentWindow
             QueryBox.InputBox.Focus();
             QueryBox.InputBox.SelectAll();
         };
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+
+        if (Owner is not null && !ReferenceEquals(_ownerWindow, Owner))
+        {
+            if (_ownerWindow is not null)
+            {
+                _ownerWindow.RemoveHandler(
+                    System.Windows.UIElement.PreviewMouseDownEvent,
+                    new MouseButtonEventHandler(OnOwnerPreviewMouseDown));
+            }
+
+            _ownerWindow = Owner;
+            _ownerWindow.AddHandler(
+                System.Windows.UIElement.PreviewMouseDownEvent,
+                new MouseButtonEventHandler(OnOwnerPreviewMouseDown),
+                handledEventsToo: true);
+        }
+    }
+
+    protected override void OnDeactivated(EventArgs e)
+    {
+        base.OnDeactivated(e);
+        CloseFromOutsideClick();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        if (_ownerWindow is not null)
+        {
+            _ownerWindow.RemoveHandler(
+                System.Windows.UIElement.PreviewMouseDownEvent,
+                new MouseButtonEventHandler(OnOwnerPreviewMouseDown));
+            _ownerWindow = null;
+        }
+
+        base.OnClosed(e);
+    }
+
+    private void OnOwnerPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        CloseFromOutsideClick();
+    }
+
+    private void CloseFromOutsideClick()
+    {
+        if (_isClosing)
+        {
+            return;
+        }
+
+        _isClosing = true;
+        DialogResult = false;
+        Close();
     }
 
     private void RefreshResults()
@@ -84,6 +143,7 @@ public partial class CommandPaletteDialog : FluentWindow
         if (ResultsList.SelectedItem is CommandPaletteItem item)
         {
             SelectedCommand = item;
+            _isClosing = true;
             DialogResult = true;
             Close();
         }
@@ -91,6 +151,7 @@ public partial class CommandPaletteDialog : FluentWindow
 
     private void OnCloseClick(object sender, RoutedEventArgs e)
     {
+        _isClosing = true;
         DialogResult = false;
         Close();
     }

@@ -32,8 +32,55 @@
             <Border Grid.Column="0" Style="{StaticResource SurfaceCardStyle}" Padding="8">
                 <ListBox ItemsSource="{Binding Categories}"
                          SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                         HorizontalContentAlignment="Stretch"
                          BorderThickness="0"
-                         Background="Transparent" />
+                         Background="Transparent">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="Margin" Value="0" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="ItemBorder"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="Transparent"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="{TemplateBinding Padding}"
+                                                Margin="2">
+                                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                                <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}"
+                                       FontSize="13"
+                                       FontWeight="Medium"
+                                       Padding="10,8"
+                                       VerticalAlignment="Center"
+                                       Foreground="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=Foreground}" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
             </Border>
 
             <!-- Active Category Content -->
@@ -321,26 +368,99 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
-                                <!-- Recent Redacted Log Entries -->
-                                <DockPanel Margin="0,4,0,6">
-                                    <TextBlock DockPanel.Dock="Right"
-                                               Text="{Binding Diagnostics.LatestLogFile, TargetNullValue='No log file yet'}"
-                                               Style="{StaticResource MetadataTextStyle}"
-                                               VerticalAlignment="Center" />
-                                    <TextBlock Text="Recent Log Entries (Redacted)" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
-                                </DockPanel>
-
-                                <TextBlock Text="No log entries recorded yet."
-                                           Style="{StaticResource MetadataTextStyle}"
-                                           Visibility="{Binding Diagnostics.RecentLogLines.Count, Converter={StaticResource CountVisibilityConverter}, ConverterParameter=Invert}" />
-
-                                <ListBox ItemsSource="{Binding Diagnostics.RecentLogLines}"
-                                         MaxHeight="300"
-                                         FontFamily="{StaticResource MonoFontFamily}"
-                                         FontSize="11.5"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                         Visibility="{Binding Diagnostics.RecentLogLines.Count, Converter={StaticResource CountVisibilityConverter}}" />
                             </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Logs -->
+                    <Border Style="{StaticResource SurfaceCardStyle}"
+                            Visibility="{Binding IsLogsCategory, Converter={StaticResource BoolVisibilityConverter}}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,12">
+                                <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ui:ProgressRing IsIndeterminate="True"
+                                                     Width="18"
+                                                     Height="18"
+                                                     Margin="0,0,8,0"
+                                                     Visibility="{Binding IsLoadingDiagnostics, Converter={StaticResource BoolVisibilityConverter}}" />
+                                    <Button Content="Open Folder"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding OpenLogsFolderCommand}"
+                                            Margin="0,0,8,0" />
+                                    <Button Content="Refresh"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding RefreshDiagnosticsCommand}"
+                                            Margin="0,0,8,0" />
+                                    <Button Content="Export Report"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Command="{Binding ExportDiagnosticsMarkdownCommand}" />
+                                </WrapPanel>
+                                <TextBlock Text="Application Logs" Style="{StaticResource SectionHeadingTextStyle}" VerticalAlignment="Center" />
+                            </DockPanel>
+
+                            <TextBlock Text="{Binding Diagnostics.LogsDirectory, StringFormat='Log directory: {0}', FallbackValue='Loading log information...'}"
+                                       Style="{StaticResource MonospaceTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,10" />
+
+                            <TextBlock Text="Log Files"
+                                       Style="{StaticResource BodyTextStyle}"
+                                       FontWeight="SemiBold"
+                                       Margin="0,0,0,6" />
+                            <ItemsControl ItemsSource="{Binding Diagnostics.LogFiles}" Margin="0,0,0,12">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,4">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding FileName}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                                <TextBlock Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0">
+                                                    <Run Text="{Binding SizeBytes, Mode=OneWay}" /><Run Text=" bytes • " />
+                                                    <Run Text="{Binding LineCount, Mode=OneWay}" /><Run Text=" lines • " />
+                                                    <Run Text="{Binding InformationCount, Mode=OneWay}" /><Run Text=" info • " />
+                                                    <Run Text="{Binding WarningCount, Mode=OneWay}" /><Run Text=" warnings • " />
+                                                    <Run Text="{Binding ErrorCount, Mode=OneWay}" /><Run Text=" errors • " />
+                                                    <Run Text="{Binding FatalCount, Mode=OneWay}" /><Run Text=" fatal • " />
+                                                    <Run Text="{Binding LastWriteTime, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="150" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0"
+                                         Text="{Binding LogSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         Margin="0,0,8,0"
+                                         ToolTip="Search log messages" />
+                                <ComboBox Grid.Column="1"
+                                          ItemsSource="{Binding LogLevelFilters}"
+                                          SelectedItem="{Binding LogLevelFilter, Mode=TwoWay}" />
+                            </Grid>
+
+                            <DockPanel Margin="0,4,0,6">
+                                <TextBlock DockPanel.Dock="Right"
+                                           Text="{Binding Diagnostics.LatestLogFile, TargetNullValue='No log file yet'}"
+                                           Style="{StaticResource MetadataTextStyle}" />
+                                <TextBlock Text="Filtered Recent Entries (Redacted)"
+                                           Style="{StaticResource BodyTextStyle}"
+                                           FontWeight="SemiBold" />
+                            </DockPanel>
+
+                            <TextBlock Text="No matching log entries."
+                                       Style="{StaticResource MetadataTextStyle}"
+                                       Visibility="{Binding FilteredRecentLogLines.Count, Converter={StaticResource CountVisibilityConverter}, ConverterParameter=Invert}" />
+                            <ListBox ItemsSource="{Binding FilteredRecentLogLines}"
+                                     MaxHeight="420"
+                                     MinHeight="120"
+                                     FontFamily="{StaticResource MonoFontFamily}"
+                                     FontSize="11.5"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                     Visibility="{Binding FilteredRecentLogLines.Count, Converter={StaticResource CountVisibilityConverter}}" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

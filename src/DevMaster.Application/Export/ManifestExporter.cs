@@ -70,11 +70,11 @@ public sealed class ManifestExporter : IManifestExporter
         if (health is not null)
         {
             sb.AppendLine($"## Environment Health: **{health.OverallStatus}**");
-            sb.AppendLine(health.Summary);
+            sb.AppendLine(EscapeMarkdown(health.Summary));
             sb.AppendLine();
             foreach (var c in health.Checks)
             {
-                sb.AppendLine($"- **{c.Title}** (`{c.Status}`): {c.Summary}");
+                sb.AppendLine($"- **{EscapeMarkdown(c.Title)}** (`{c.Status}`): {EscapeMarkdown(c.Summary)}");
             }
             sb.AppendLine();
         }
@@ -84,7 +84,7 @@ public sealed class ManifestExporter : IManifestExporter
         sb.AppendLine("|---|---|---|---|---|");
         foreach (var d in detections)
         {
-            sb.AppendLine($"| {d.DisplayName} | {d.Status} | {d.ActiveVersion ?? "-"} | {d.InstallSource ?? d.DetectionMethod} | `{d.ActivePath ?? "-"}` |");
+            sb.AppendLine($"| {EscapeTable(d.DisplayName)} | {d.Status} | {EscapeTable(d.ActiveVersion ?? "-")} | {EscapeTable(d.InstallSource ?? d.DetectionMethod)} | `{EscapeTable(d.ActivePath ?? "-")}` |");
         }
         sb.AppendLine();
 
@@ -95,7 +95,7 @@ public sealed class ManifestExporter : IManifestExporter
             sb.AppendLine();
             foreach (var chk in project.Checks)
             {
-                sb.AppendLine($"- **{chk.Requirement.DisplayName}** (`{chk.Status}` — requires `{chk.Requirement.RequiredExpression}`): {chk.Summary}");
+                sb.AppendLine($"- **{EscapeMarkdown(chk.Requirement.DisplayName)}** (`{chk.Status}` — requires `{EscapeMarkdown(chk.Requirement.RequiredExpression)}`): {EscapeMarkdown(chk.Summary)}");
             }
             sb.AppendLine();
         }
@@ -149,9 +149,9 @@ public sealed class ManifestExporter : IManifestExporter
 
             sb.AppendLine("    - resource: Microsoft.WinGet.DSC/WinGetPackage");
             sb.AppendLine("      directives:");
-            sb.AppendLine($"        description: Install {def.DisplayName}");
+            sb.AppendLine($"        description: \"Install {EscapeYaml(def.DisplayName)}\"");
             sb.AppendLine("      settings:");
-            sb.AppendLine($"        id: {def.WinGetPackageId}");
+            sb.AppendLine($"        id: \"{EscapeYaml(def.WinGetPackageId)}\"");
             sb.AppendLine("        source: winget");
         }
 
@@ -178,6 +178,14 @@ public sealed class ManifestExporter : IManifestExporter
                     range = r.CompatibleRange,
                     recommended = r.RecommendedVersion
                 }).Cast<object>().ToList()
+                : project is not null
+                    ? project.Requirements.Select(r => new
+                    {
+                        toolId = r.ToolId,
+                        required = true,
+                        range = r.RequiredExpression,
+                        recommended = (string?)null
+                    }).Cast<object>().ToList()
                 : detections
                     .Where(d => d.Status == DetectionStatus.Installed && !string.IsNullOrWhiteSpace(d.ActiveVersion))
                     .Select(d => new
@@ -190,5 +198,25 @@ public sealed class ManifestExporter : IManifestExporter
         };
 
         return JsonSerializer.Serialize(manifest, JsonOptions);
+    }
+
+    private static string EscapeMarkdown(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "-";
+        return value.Replace("\r", " ").Replace("\n", " ").Trim();
+    }
+
+    private static string EscapeTable(string? value)
+    {
+        return EscapeMarkdown(value).Replace("|", "\\|");
+    }
+
+    private static string EscapeYaml(string? value)
+    {
+        return (value ?? string.Empty)
+            .Replace("\\", "\\\\")
+            .Replace("\"", "\\\"")
+            .Replace("\r", " ")
+            .Replace("\n", " ");
     }
 }

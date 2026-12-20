@@ -1,6 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using DevMaster.Desktop.ViewModels;
 
 namespace DevMaster.Desktop.Views;
@@ -33,6 +36,45 @@ public partial class WorkspacesView : UserControl
     private void OnProjectsAreaSizeChanged(object sender, SizeChangedEventArgs e)
     {
         UpdateGridColumns(e.NewSize.Width);
+    }
+
+    private void OnProjectCardMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Border card)
+        {
+            return;
+        }
+
+        if (IsWithinButton(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        if (DataContext is WorkspacesViewModel vm)
+        {
+            vm.OpenWorkspaceCommand.Execute(card.DataContext);
+        }
+    }
+
+    private static bool IsWithinButton(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is Button)
+            {
+                return true;
+            }
+
+            source = source switch
+            {
+                System.Windows.Media.Visual or Visual3D => VisualTreeHelper.GetParent(source),
+                FrameworkContentElement contentElement => contentElement.Parent,
+                System.Windows.ContentElement contentElement => System.Windows.ContentOperations.GetParent(contentElement),
+                _ => LogicalTreeHelper.GetParent(source)
+            };
+        }
+
+        return false;
     }
 
     private void UpdateGridColumns(double availableWidth)

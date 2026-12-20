@@ -1,51 +1,161 @@
 # DevMaster
 
-**DevMaster** is a unified, native Windows desktop application (C#, .NET 10, WPF + WPF-UI Fluent Design) combining **DevCompass** workspace & environment orchestration with **Dev Doctor** workstation diagnostics, project readiness, dependency & security intelligence, WinGet setup automation, profiles, history, and CLI tooling.
+DevMaster is a native Windows desktop application for project orchestration, workstation diagnostics, dependency analysis, setup remediation, and developer tooling.
 
-No Node.js runtime, no embedded web server (Kestrel/Express), and no browser/WebView UI dependencies are required at runtime.
+It is built with C#, .NET 10, WPF, WPF-UI, CommunityToolkit.Mvvm, SQLite, and the Windows APIs. It combines project/workspace management from DevCompass with workstation and project diagnostics formerly provided by Dev Doctor.
 
----
+DevMaster has no Node.js runtime requirement, web server, embedded browser, WebView, or localhost HTTP API.
 
-## Core Capabilities
+## Features
 
-### Workspaces & Launch Orchestration
-- **Overview Dashboard**: Live workstation health summary, recent projects, running child processes with one-click Stop, recent activity feed, and quick actions.
-- **Workspaces & Guided 5-Step Wizard**: Create, search, star/favourite, scan root folders (Git repos, `.csproj`/`.sln`, `package.json`, folders), or load the interactive Sample Project.
-- **Project Workspace**: Repository launcher (`Visual Studio`, `VS Code`, Terminal, Folder, GitHub branch), `Markdig`-rendered native `FlowDocument` README viewer with clickable heading outline & local relative image assets, runnable `.NET`/`npm`/`pnpm`/`yarn` targets with SHA-256 one-time command approval, and DEV/QA/PROD environment resource launcher with explicit production confirmation.
-- **Project Editor**: Tabbed editing for Details, Repositories & Commands, Folders, Environments & Resources, with optimistic revision conflict detection.
-- **Active Runs**: Live stdout/stderr console viewer backed by bounded ring buffers and **Windows Job Objects** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) for deterministic process-tree cleanup.
+### Projects and Workspaces
 
-### Workstation Diagnostics & Dependency Intelligence
-- **System Doctor**: Detects 20+ developer tools (`.NET SDK`, `Node.js`, `npm`, `pnpm`, `Yarn`, `Angular CLI`, `Git`, `Python`, `Docker`, `VS Code`, `Visual Studio`, `SSMS`, `Azure CLI`, `GitHub CLI`, `kubectl`, `Helm`, `Terraform`, `Java`, `Gradle`, `PowerShell 7`, `WinGet`), filters 0-byte Windows Store alias stubs, diagnoses PATH shadows & Registry drift, and checks official `.NET` & `Node.js` feeds.
-- **Project Doctor**: Bounded read-only project requirement checks (`global.json` `rollForward`, `.csproj` TFMs, `.nvmrc`, `engines.node`, `Dockerfile`, Python, Terraform, Helm, Java) plus full npm/pnpm/yarn/NuGet/CPM lockfile dependency inventory, compatibility, outdated updates, security advisories (`npm` bulk advisory + `dotnet list package --vulnerable`), and approval-gated updates.
-- **Setup Assistant**: WinGet package availability checks + 15-minute remediation plans executed via `Microsoft.WinGet.Client` (`-Mode Silent`) with controlled `winget.exe` CLI fallback, `npm` global support, registry PATH refresh, and post-install verification.
-- **Development Profiles**: 5 built-in profiles (`.NET Developer`, `Angular Developer`, `Full Stack Developer`, `DevOps Developer`, `Python Developer`) plus custom editable & JSON-importable profiles.
-- **History & Scan Diff / Reports**: Historical scans & installations in SQLite, machine scan comparison diffs, and exports in JSON, Markdown, WinGet DSC YAML (`configuration.dsc.yaml`), and Team Manifest JSON.
-- **Settings & Data Safety**: Light/Dark Fluent themes, tool executable overrides, validated DevMaster config export/import, configurable SQLite backups and verified restore, offline mode, and runtime diagnostics. Legacy data migration is out of scope.
+- Discover and manage Git repositories and project folders.
+- Create projects with a guided workspace wizard.
+- Search, favourite, edit, rediscover, and open projects.
+- View repository READMEs in a native Markdown reader.
+- Launch repositories in Visual Studio, VS Code, Terminal, Explorer, or GitHub.
+- Run approved commands and launch development, QA, or production resources.
+- Monitor running process trees with bounded output logs and Windows Job Objects.
 
----
+### System Doctor
 
-## Companion CLI (`DevMaster.Cli.exe`)
+- Detect developer tools including .NET, Node.js, npm, pnpm, Yarn, Angular CLI, Git, Python, Docker, VS Code, Visual Studio, Azure CLI, GitHub CLI, Kubernetes, Helm, Terraform, Java, Gradle, and WinGet.
+- Inspect PATH resolution, executable conflicts, Windows Store aliases, architecture, and environment health.
+- Compare local tool information with official .NET and Node.js release feeds.
+
+### Project Doctor
+
+- Analyze `.NET`, JavaScript/TypeScript, Python, Docker, Kubernetes, Helm, and Java project requirements.
+- Inspect npm, pnpm, Yarn, NuGet, Central Package Management, and lockfile dependencies.
+- Check outdated packages and security advisories.
+- Preserve read-only repository analysis and require approval before remediation actions.
+
+### Setup and Profiles
+
+- Check WinGet package availability and build remediation plans.
+- Execute approved installations through Microsoft.WinGet.Client or the winget CLI.
+- Verify installed versions after updates.
+- Use built-in or custom development profiles.
+- Import and export profile JSON.
+
+### History and Reports
+
+- Store machine scans, project checks, profile checks, dependency audits, and installations in SQLite.
+- Compare historical machine scans.
+- Export JSON, Markdown, WinGet DSC YAML, and Team Manifest reports.
+
+### Desktop and CLI
+
+- Light and Dark Fluent themes.
+- Collapsible navigation and command palette (`Ctrl+K`).
+- System tray, notification history, and single-instance activation.
+- SQLite backups and verified restores.
+- CLI commands for scans, project checks, dependency checks, profiles, and reports.
+
+## Companion CLI
 
 ```text
-DevMaster.Cli scan [--json] [--offline] [--strict]
-DevMaster.Cli check <folder> [--json] [--deps] [--offline]
-DevMaster.Cli deps <folder> [--json] [--offline]
-DevMaster.Cli profile list [--json]
-DevMaster.Cli profile check <id-or-name> [--json] [--offline]
-DevMaster.Cli report export [--format json|markdown|winget|manifest] [--out <file>] [--project <folder>] [--deps] [--profile <id>] [--offline]
+DevMaster.Cli.exe scan [--json] [--offline] [--strict]
+DevMaster.Cli.exe check <folder> [--json] [--deps] [--offline]
+DevMaster.Cli.exe deps <folder> [--json] [--offline]
+DevMaster.Cli.exe profile list [--json]
+DevMaster.Cli.exe profile check <id-or-name> [--json] [--offline]
+DevMaster.Cli.exe report export [--format json|markdown|winget|manifest] [--out <file>] [--project <folder>] [--deps] [--profile <id>] [--offline]
 ```
 
----
+## Solution Architecture
 
-## Building, Testing & Packaging
+```text
+src/
+├── DevMaster.Core           # Models, validation, interfaces, path guards, matching
+├── DevMaster.Application    # Workflows and application orchestration
+├── DevMaster.Infrastructure # SQLite, process execution, WinGet, feeds, persistence, logging
+├── DevMaster.Desktop        # WPF shell, XAML views, ViewModels, themes
+└── DevMaster.Cli            # Standalone command-line interface
+
+tests/
+├── DevMaster.Core.Tests
+├── DevMaster.Application.Tests
+├── DevMaster.Infrastructure.Tests
+└── DevMaster.Desktop.Tests
+```
+
+- `DevMaster.Core` has no WPF or Windows UI dependencies.
+- `DevMaster.Application` is independent of WPF presentation.
+- `DevMaster.Infrastructure` implements persistence and Windows/process integrations.
+- `DevMaster.Desktop` is the only presentation project.
+- Long-running operations use asynchronous cancellation and bounded progress/output streaming.
+- Project paths, command approvals, production launches, and read-only project analysis enforce safety checks.
+
+## UI Guidelines
+
+- Use the existing Fluent WPF shell and shared controls.
+- Keep surfaces neutral and use one primary accent color.
+- Use green for success, amber for warnings/degraded states, and red for errors or production actions.
+- Use compact lists and DataGrids, split panels for master/detail views, and tabs for dense diagnostics.
+- Reserve modal dialogs for destructive confirmation, production warnings, command approval, and IDE selection.
+- Use the shell notification bar or notification history for non-blocking status messages.
+- Support both Light and Dark themes and Windows 10 build 19044 or newer.
+
+## Data and Backups
+
+DevMaster stores its operational data under `%LOCALAPPDATA%\DevMaster`:
+
+```text
+DevMaster/
+├── DevMaster.db
+├── settings.json
+├── backups/
+├── logs/
+├── cache/
+└── exports/
+```
+
+The SQLite database contains projects, repositories, environments, resources, commands, tool detections, profiles, history, remediation plans, reports, settings, approvals, and feed/cache data.
+
+Settings supports:
+
+- Manual SQLite backup.
+- Verified restore from a managed backup or `.db` file.
+- Configurable backup retention.
+- Integrity and required-schema checks before restore.
+- Automatic backups before restore, reset, and replace-import operations.
+- Current-format DevMaster project configuration JSON import/export.
+
+Legacy DevCompass and Dev Doctor databases, configuration files, and IDs are not migrated.
+
+## Prerequisites
+
+- Windows 10 build 19044 or later, or Windows 11.
+- .NET 10 SDK for building and testing.
+- Windows PowerShell 5.1 or PowerShell 7 for `build.ps1`.
+
+## Build and Test
 
 ```powershell
-# Run build, all tests (Release), and create self-contained win-x64 ZIP
+dotnet restore DevMaster.sln
+dotnet build DevMaster.sln -c Release
+dotnet test DevMaster.sln -c Release
+```
+
+The release script performs restore, build, tests, self-contained publish, and ZIP packaging:
+
+```powershell
 .\build.ps1
 ```
 
-Outputs:
+Common overrides:
+
+```powershell
+.\build.ps1 -SkipTests
+.\build.ps1 -Configuration Release -Runtime win-x64 -Version 1.2.3
+```
+
+Generated artifacts:
+
 - `artifacts\publish\win-x64\DevMaster.exe`
 - `artifacts\publish\win-x64\DevMaster.Cli.exe`
 - `artifacts\DevMaster-win-x64.zip`
+
+Pushing a commit to `main` runs the GitHub Actions release workflow. It derives a semantic version from conventional commit subjects, builds and tests the application, creates a release tag, and publishes the Windows ZIP.

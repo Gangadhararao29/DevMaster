@@ -36,6 +36,7 @@ public sealed class DiagnosticsService : IDiagnosticsService
         var installs = await _store.ListInstallationHistoryAsync(limit: 1000, cancellationToken: cancellationToken).ConfigureAwait(false);
         var tools = await _toolDetector.DetectToolsAsync(cancellationToken).ConfigureAwait(false);
         var (latestLog, recentLines) = ReadLatestLogTail(_paths.LogsDirectory, maxLines: 50);
+        var logFiles = ReadLogFiles(_paths.LogsDirectory);
 
         return new DiagnosticsSummary(
             AppVersion: DevMasterInfo.Version,
@@ -51,7 +52,8 @@ public sealed class DiagnosticsService : IDiagnosticsService
             ActiveRunCount: _runTracker.ActiveRunCount,
             LatestLogFile: latestLog,
             RecentLogLines: recentLines.Select(SensitiveDataRedactor.Redact).ToList(),
-            LaunchTools: tools);
+            LaunchTools: tools,
+            LogFiles: logFiles);
     }
 
     public async Task<string> FormatDiagnosticsMarkdownAsync(CancellationToken cancellationToken = default)
@@ -88,6 +90,15 @@ public sealed class DiagnosticsService : IDiagnosticsService
                 sb.AppendLine(SensitiveDataRedactor.Redact(line));
             }
             sb.AppendLine("```");
+        }
+        if (d.LogFiles.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("## Log Files");
+            foreach (var log in d.LogFiles)
+            {
+                sb.AppendLine($"- `{log.FileName}`: {log.SizeBytes} bytes, {log.LineCount} lines, {log.ErrorCount} errors, {log.WarningCount} warnings, updated {log.LastWriteTime:yyyy-MM-dd HH:mm:ss}");
+            }
         }
 
         return sb.ToString();
@@ -126,5 +137,73 @@ public sealed class DiagnosticsService : IDiagnosticsService
         {
             return (latest.Name, []);
         }
+    }
+
+    private static IReadOnlyList<LogFileInfo> ReadLogFiles(string logsDirectory)
+    {
+        if (!Directory.Exists(logsDirectory))
+        {
+            return [];
+        }
+
+        var result = new List<LogFileInfo>();
+        foreach (var path in Directory.EnumerateFiles(logsDirectory, "devmaster-*.log")
+                     .OrderByDescending(p => new FileInfo(p).LastWriteTimeUtc))
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                var lineCount = 0;
+                var trace = 0;
+                var debug = 0;
+                var information = 0;
+                var warning = 0;
+                var error = 0;
+                var fatal = 0;
+
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var reader = new StreamReader(stream);
+                while (reader.ReadLine() is { } line)
+                {
+                    lineCount++;
+                    if (line.Contains("[TRC]", StringComparison.OrdinalIgnoreCase)) trace++;
+                    else if (line.Contains("[DBG]", StringComparison.OrdinalIgnoreCase)) debug++;
+                    else if (line.Contains("[INF]", StringComparison.OrdinalIgnoreCase)) information++;
+                    else if (line.Contains("[WRN]", StringComparison.OrdinalIgnoreCase)) warning++;
+                    else if (line.Contains("[ERR]", StringComparison.OrdinalIgnoreCase)) error++;
+                    else if (line.Contains("[FTL]", StringComparison.OrdinalIgnoreCase)) fatal++;
+                }
+
+                result.Add(new LogFileInfo(
+                    Path.GetFileName(path),
+                    path,
+                    info.Length,
+                    new DateTimeOffset(info.LastWriteTime),
+                    lineCount,
+                    trace,
+                    debug,
+                    information,
+                    warning,
+                    error,
+                    fatal));
+            }
+            catch
+            {
+                try
+                {
+                    var info = new FileInfo(path);
+                    if (info.Exists)
+                    {
+                        result.Add(new LogFileInfo(Path.GetFileName(path), path, info.Length,
+                            new DateTimeOffset(info.LastWriteTime), 0, 0, 0, 0, 0, 0, 0));
+                    }
+                }
+                catch
+                {
+                    // The log may have been removed or become inaccessible while diagnostics were reading it.
+                }
+            }
+        }
+        return result;
     }
 }

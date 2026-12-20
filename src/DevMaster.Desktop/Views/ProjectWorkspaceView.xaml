@@ -349,7 +349,8 @@
                                                       TextOptions.TextFormattingMode="Display"
                                                       TextOptions.TextRenderingMode="Auto"
                                                       ScrollViewer.PanningMode="VerticalOnly"
-                                                      ScrollViewer.IsDeferredScrollingEnabled="True"
+                                                      ScrollViewer.IsDeferredScrollingEnabled="False"
+                                                      ScrollViewer.CanContentScroll="True"
                                                       Visibility="{Binding ShowReadmePreview, Converter={StaticResource BoolVisibilityConverter}}">
                                 <FlowDocumentScrollViewer.ContextMenu>
                                     <ContextMenu>

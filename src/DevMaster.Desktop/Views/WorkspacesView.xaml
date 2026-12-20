@@ -84,32 +84,24 @@
             <!-- Empty State -->
             <controls:EmptyState IconSymbol="FolderOpen24"
                                  Title="No Projects Found"
-                                 Description="Add a project, import a workspace root folder in Settings, or clear active filters."
+                                 Description="Import a workspace root folder in Settings or clear active filters."
                                  Visibility="{Binding HasNoProjects, Converter={StaticResource BoolVisibilityConverter}}">
                 <controls:EmptyState.ActionContent>
-                    <StackPanel HorizontalAlignment="Center">
-                        <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <Button Content="Import from Workspace Folder"
-                                    Style="{StaticResource PrimaryButtonStyle}"
-                                    Command="{Binding ImportWorkspaceRootCommand}"
-                                    Margin="0,0,8,4" />
-                            <Button Content="Clear Filters"
-                                    Style="{StaticResource SecondaryButtonStyle}"
-                                    Command="{Binding ClearFiltersCommand}"
-                                    Visibility="{Binding HasActiveFilter, Converter={StaticResource BoolVisibilityConverter}}"
-                                    Margin="0,0,8,4" />
-                            <Button Content="Load Sample Project"
-                                    Style="{StaticResource SecondaryButtonStyle}"
-                                    Command="{Binding LoadSampleProjectCommand}"
-                                    Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}"
-                                    Margin="0,0,8,4" />
-                        </WrapPanel>
-                        <Button Content="+ Add Project"
+                    <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button Content="Import from Workspace Folder"
                                 Style="{StaticResource PrimaryButtonStyle}"
-                                Command="{Binding OpenWizardCommand}"
-                                HorizontalAlignment="Center"
-                                Margin="0,4,0,0" />
-                    </StackPanel>
+                                Command="{Binding ImportWorkspaceRootCommand}"
+                                Margin="0,0,8,0" />
+                        <Button Content="Clear Filters"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding ClearFiltersCommand}"
+                                Visibility="{Binding HasActiveFilter, Converter={StaticResource BoolVisibilityConverter}}"
+                                Margin="0,0,8,0" />
+                        <Button Content="Load Sample Project"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding LoadSampleProjectCommand}"
+                                Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}" />
+                    </WrapPanel>
                 </controls:EmptyState.ActionContent>
             </controls:EmptyState>
 
@@ -129,37 +121,80 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,12,12">
+                            <Border Margin="0,0,12,12"
+                                    Cursor="Hand"
+                                    MouseLeftButtonUp="OnProjectCardMouseLeftButtonUp">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource SurfaceCardStyle}">
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="*" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
-                                    <!-- Header: Project Name + Favourite -->
+                                    <!-- Header: Project Name + Card Actions -->
                                     <DockPanel Grid.Row="0" Margin="0,0,0,6">
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <Button Width="32"
+                                                    Height="32"
+                                                    Padding="0"
+                                                    ToolTip="Edit Project"
+                                                    Style="{StaticResource SubtleIconButtonStyle}"
+                                                    Command="{Binding DataContext.EditProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Margin="0,0,2,0">
+                                                <ui:SymbolIcon Symbol="Edit24"
+                                                               FontSize="16"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
+                                            </Button>
+                                            <Button Width="32"
+                                                    Height="32"
+                                                    Padding="0"
+                                                    ToolTip="Delete Project"
+                                                    Style="{StaticResource SubtleIconButtonStyle}"
+                                                    Foreground="{DynamicResource DangerBrush}"
+                                                    Command="{Binding DataContext.DeleteProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Margin="0,0,2,0">
+                                                <ui:SymbolIcon Symbol="Delete24"
+                                                               FontSize="16"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
+                                            </Button>
                                             <Button Width="32"
                                                     Height="32"
                                                     Padding="0"
                                                     ToolTip="Toggle Favourite"
                                                     Command="{Binding DataContext.ToggleFavouriteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding}">
-                                                <ui:SymbolIcon x:Name="FavouriteIcon"
-                                                               Symbol="Star24"
-                                                               FontSize="16"
+                                                <Grid Width="18" Height="18">
+                                                    <ui:SymbolIcon Symbol="Star24"
+                                                                   FontSize="18"
+                                                                   Visibility="{Binding IsFavourite, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}" />
+                                                    <TextBlock Text="★"
+                                                               FontFamily="Segoe UI Symbol"
+                                                               FontSize="18"
                                                                HorizontalAlignment="Center"
-                                                               VerticalAlignment="Center" />
+                                                               VerticalAlignment="Center"
+                                                               Visibility="{Binding IsFavourite, Converter={StaticResource BoolVisibilityConverter}}" />
+                                                </Grid>
                                                 <Button.Style>
-                                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                                    <Style TargetType="Button" BasedOn="{StaticResource SubtleIconButtonStyle}">
                                                         <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsFavourite}" Value="True">
                                                                 <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
-                                                                <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -218,30 +253,6 @@
                                         <Run Text="{Binding Environments.Count, Mode=OneWay}" />
                                         <Run Text="environments" />
                                     </TextBlock>
-
-                                    <!-- Actions -->
-                                    <Grid Grid.Row="4">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal">
-                                            <Button Content="Edit"
-                                                    Style="{StaticResource SecondaryButtonStyle}"
-                                                    Command="{Binding DataContext.EditProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    Margin="0,0,6,0" />
-                                            <Button Content="Delete"
-                                                    Style="{StaticResource DestructiveButtonStyle}"
-                                                    Command="{Binding DataContext.DeleteProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}" />
-                                        </StackPanel>
-                                        <Button Grid.Column="1"
-                                                Content="Open Workspace"
-                                                Style="{StaticResource PrimaryButtonStyle}"
-                                                Command="{Binding DataContext.OpenWorkspaceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}" />
-                                    </Grid>
                                 </Grid>
                             </Border>
                         </DataTemplate>

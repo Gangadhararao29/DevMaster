@@ -27,25 +27,63 @@
                 <ComboBox Width="180" ItemsSource="{Binding FormatOptions}" SelectedItem="{Binding SelectedFormat, Mode=TwoWay}" Margin="0,0,16,0" />
 
                 <CheckBox Content="Include Project" IsChecked="{Binding IncludeProject}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <ComboBox Width="170" ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject, Mode=TwoWay}" DisplayMemberPath="Name" Margin="0,0,12,0" />
+                <ComboBox Width="170"
+                          ItemsSource="{Binding Projects}"
+                          SelectedItem="{Binding SelectedProject, Mode=TwoWay}"
+                          DisplayMemberPath="Name"
+                          Margin="0,0,12,0" />
 
                 <CheckBox Content="Include Dependencies" IsChecked="{Binding IncludeDependencies}" VerticalAlignment="Center" Margin="0,0,16,0" />
 
                 <CheckBox Content="Include Profile" IsChecked="{Binding IncludeProfile}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <ComboBox Width="160" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=TwoWay}" DisplayMemberPath="Name" />
+                <ComboBox Width="160"
+                          ItemsSource="{Binding Profiles}"
+                          SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
+                          DisplayMemberPath="Name"
+                          IsEnabled="{Binding IncludeProfile}" />
             </WrapPanel>
         </Border>
 
         <Border Grid.Row="2" Style="{StaticResource SurfaceCardStyle}" Padding="0">
-            <TextBox Text="{Binding PreviewContent, Mode=OneWay}"
-                     IsReadOnly="True"
-                     AcceptsReturn="True"
-                     FontFamily="{StaticResource MonoFontFamily}"
-                     FontSize="12"
-                     BorderThickness="0"
-                     Padding="14"
-                     VerticalScrollBarVisibility="Auto"
-                     HorizontalScrollBarVisibility="Auto" />
+            <DockPanel>
+                <Border DockPanel.Dock="Top"
+                        Background="{DynamicResource SurfaceSecondaryBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="0,0,0,1"
+                        Padding="12,8">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right"
+                                   Text="{Binding SelectedFormat}"
+                                   Style="{StaticResource MetadataTextStyle}"
+                                   VerticalAlignment="Center"
+                                   Margin="12,0,0,0" />
+                        <TextBlock Text="{Binding PreviewStatus}"
+                                   Style="{StaticResource MetadataTextStyle}"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+
+                <Grid>
+                    <TextBox Text="{Binding PreviewContent, Mode=OneWay}"
+                             IsReadOnly="True"
+                             AcceptsReturn="True"
+                             Background="{DynamicResource SurfaceBrush}"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             FontFamily="{StaticResource MonoFontFamily}"
+                             FontSize="12"
+                             BorderThickness="0"
+                             Padding="14"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto"
+                             Visibility="{Binding PreviewContent, Converter={StaticResource StringVisibilityConverter}}" />
+                    <TextBlock Text="Generate a preview to review the report before copying or saving."
+                               Style="{StaticResource PageDescriptionTextStyle}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               TextAlignment="Center"
+                               Visibility="{Binding PreviewContent, Converter={StaticResource StringVisibilityConverter}, ConverterParameter=Invert}" />
+                </Grid>
+            </DockPanel>
         </Border>
     </Grid>
 </UserControl>

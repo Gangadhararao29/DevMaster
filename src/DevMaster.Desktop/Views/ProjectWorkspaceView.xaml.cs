@@ -51,18 +51,25 @@ public partial class ProjectWorkspaceView : UserControl
 
     private void AttachDocumentSafely(FlowDocument document)
     {
-        if (MarkdownScrollViewer.Document == document)
+        try
         {
-            return;
-        }
+            if (MarkdownScrollViewer.Document == document)
+            {
+                return;
+            }
 
-        if (LogicalTreeHelper.GetParent(document) is FlowDocumentScrollViewer previousViewer &&
-            previousViewer != MarkdownScrollViewer)
+            if (LogicalTreeHelper.GetParent(document) is FlowDocumentScrollViewer previousViewer &&
+                previousViewer != MarkdownScrollViewer)
+            {
+                previousViewer.Document = null;
+            }
+
+            MarkdownScrollViewer.Document = document;
+        }
+        catch (Exception ex)
         {
-            previousViewer.Document = null;
+            System.Diagnostics.Debug.WriteLine($"README document attachment failed: {ex}");
         }
-
-        MarkdownScrollViewer.Document = document;
     }
 
     private void OnOutlineSelectionChanged(object sender, SelectionChangedEventArgs e)

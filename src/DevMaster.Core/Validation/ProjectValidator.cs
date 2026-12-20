@@ -22,7 +22,7 @@ public static partial class ProjectValidator
 
     private static readonly HashSet<string> AllowedFolderKinds = new(StringComparer.OrdinalIgnoreCase)
     {
-        "", "folder", "docs", "scripts", "config", "other"
+        "", "folder", "docs", "scripts", "config", "database", "other"
     };
 
     private static readonly HashSet<string> AllowedResourceKinds = new(StringComparer.OrdinalIgnoreCase)

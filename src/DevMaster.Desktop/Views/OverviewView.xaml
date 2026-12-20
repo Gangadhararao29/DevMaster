@@ -64,53 +64,6 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Quick Actions & Running Processes -->
-                <StackPanel Grid.Column="0">
-                    <controls:SectionCard Header="Quick Actions"
-                                          Subtitle="Jump directly into core DevMaster workflows"
-                                          Margin="0,0,0,12">
-                        <WrapPanel Orientation="Horizontal">
-                            <Button Content="Open Workspaces" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenWorkspacesCommand}" Margin="0,0,8,8" />
-                            <Button Content="Load Sample Project" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding LoadSampleProjectCommand}" Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}" Margin="0,0,8,8" />
-                            <Button Content="System Doctor" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenSystemDoctorCommand}" Margin="0,0,8,8" />
-                            <Button Content="Project Doctor" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenProjectDoctorCommand}" Margin="0,0,8,8" />
-                            <Button Content="Setup Assistant" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenSetupAssistantCommand}" Margin="0,0,8,8" />
-                            <Button Content="Profiles" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenProfilesCommand}" Margin="0,0,8,8" />
-                            <Button Content="Export Report" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenReportsCommand}" Margin="0,0,8,8" />
-                        </WrapPanel>
-                    </controls:SectionCard>
-
-                    <controls:SectionCard Header="Running Processes"
-                                          Subtitle="Live child process trees tracked by DevMaster">
-                        <StackPanel>
-                            <TextBlock Text="No active processes currently running."
-                                       Style="{StaticResource PageDescriptionTextStyle}"
-                                       Visibility="{Binding HasActiveRuns, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}" />
-                            <ItemsControl ItemsSource="{Binding ActiveRuns}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
-                                            <DockPanel>
-                                                <Button DockPanel.Dock="Right"
-                                                        Content="Stop"
-                                                        Style="{StaticResource DestructiveButtonStyle}"
-                                                        MinHeight="24"
-                                                        Padding="8,2"
-                                                        Command="{Binding DataContext.StopRunCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                        CommandParameter="{Binding}" />
-                                                <StackPanel>
-                                                    <TextBlock Text="{Binding Label}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
-                                                    <TextBlock Text="{Binding DisplayCommand}" Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
-                                            </DockPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </controls:SectionCard>
-                </StackPanel>
-
                 <!-- Recent Projects & Recent Activity -->
                 <StackPanel Grid.Column="2">
                     <controls:SectionCard Header="Recent Projects"
@@ -182,6 +135,55 @@
                         </StackPanel>
                     </controls:SectionCard>
                 </StackPanel>
+
+                <!-- Quick Actions & Running Processes -->
+                <StackPanel Grid.Column="0">
+                    <controls:SectionCard Header="Quick Actions"
+                                          Subtitle="Jump directly into core DevMaster workflows"
+                                          Margin="0,0,0,12">
+                        <WrapPanel Orientation="Horizontal">
+                            <Button Content="Open Workspaces" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenWorkspacesCommand}" Margin="0,0,8,8" />
+                            <Button Content="Load Sample Project" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding LoadSampleProjectCommand}" Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}" Margin="0,0,8,8" />
+                            <Button Content="System Doctor" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenSystemDoctorCommand}" Margin="0,0,8,8" />
+                            <Button Content="Project Doctor" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenProjectDoctorCommand}" Margin="0,0,8,8" />
+                            <Button Content="Setup Assistant" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenSetupAssistantCommand}" Margin="0,0,8,8" />
+                            <Button Content="Profiles" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenProfilesCommand}" Margin="0,0,8,8" />
+                            <Button Content="Export Report" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenReportsCommand}" Margin="0,0,8,8" />
+                        </WrapPanel>
+                    </controls:SectionCard>
+
+                    <controls:SectionCard Header="Running Processes"
+                                          Subtitle="Live child process trees tracked by DevMaster">
+                        <StackPanel>
+                            <TextBlock Text="No active processes currently running."
+                                       Style="{StaticResource PageDescriptionTextStyle}"
+                                       Visibility="{Binding HasActiveRuns, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}" />
+                            <ItemsControl ItemsSource="{Binding ActiveRuns}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right"
+                                                        Content="Stop"
+                                                        Style="{StaticResource DestructiveButtonStyle}"
+                                                        MinHeight="24"
+                                                        Padding="8,2"
+                                                        Command="{Binding DataContext.StopRunCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Label}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding DisplayCommand}" Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </controls:SectionCard>
+                </StackPanel>
+
+                
             </Grid>
         </StackPanel>
     </ScrollViewer>

@@ -87,4 +87,42 @@ public sealed class PathGuardAndValidatorTests
         Assert.Equal("PRODSQL01", sanitized.Environments[0].Resources[0].Fields["server"]);
     }
 
+    [Fact]
+    public void ProjectValidatorAcceptsDatabaseFolderKind()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"devmaster-db-{Guid.NewGuid():N}");
+        var databaseDir = Path.Combine(tempRoot, "Database");
+        Directory.CreateDirectory(databaseDir);
+
+        try
+        {
+            var project = new ProjectRecord
+            {
+                Name = "Database Workspace",
+                RootPath = tempRoot,
+                Folders =
+                [
+                    new ProjectFolderRecord
+                    {
+                        Name = "Database",
+                        LocalPath = databaseDir,
+                        Kind = "database"
+                    }
+                ]
+            };
+
+            var errors = ProjectValidator.NormalizeAndValidateProject(project, requireRootPath: true);
+
+            Assert.Empty(errors);
+            Assert.Equal("database", project.Folders[0].Kind);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
 }

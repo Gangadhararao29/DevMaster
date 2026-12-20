@@ -3,8 +3,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              x:Name="Root">
-    <Border Style="{StaticResource SurfaceCardStyle}" Padding="24,28">
-        <StackPanel HorizontalAlignment="Center" MaxWidth="460">
+    <Border Style="{StaticResource SurfaceCardStyle}"
+            Padding="24,28"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Center">
+        <StackPanel HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MaxWidth="460">
             <ui:SymbolIcon Symbol="{Binding IconSymbol, ElementName=Root}"
                            FontSize="28"
                            Foreground="{DynamicResource TextMutedBrush}"

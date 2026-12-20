@@ -98,7 +98,7 @@ public sealed partial class ProjectDiscoveryService : IProjectDiscoveryService
             repos.Add(new DiscoveredRepo(
                 Id: CreateStableId("repo", normalizedRoot, normalizedRoot),
                 Name: suggestedName,
-                Type: "other",
+                Type: InferRepoType(normalizedRoot),
                 GitHubUrl: meta.RemoteUrl ?? string.Empty,
                 DefaultBranch: meta.DefaultBranch ?? "main",
                 LocalPath: normalizedRoot,
@@ -630,6 +630,15 @@ public sealed partial class ProjectDiscoveryService : IProjectDiscoveryService
     private static string InferRepoType(string directoryPath)
     {
         var name = Path.GetFileName(directoryPath);
+        if (name.Contains("database", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("sql", StringComparison.OrdinalIgnoreCase) ||
+            System.Text.RegularExpressions.Regex.IsMatch(name, "(^|[-_. ])db($|[-_. ])", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant) ||
+            name.Contains("migration", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("schema", StringComparison.OrdinalIgnoreCase))
+        {
+            return "database";
+        }
+
         if (name.Contains("ui", StringComparison.OrdinalIgnoreCase) ||
             name.Contains("web", StringComparison.OrdinalIgnoreCase) ||
             name.Contains("front", StringComparison.OrdinalIgnoreCase))
