@@ -3,11 +3,38 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              x:Name="Root">
-    <Border CornerRadius="{StaticResource ControlCornerRadius}"
+    <Border x:Name="BannerBorder"
+            CornerRadius="{StaticResource ControlCornerRadius}"
             Padding="12,9"
             BorderThickness="1"
-            Background="{Binding Tone, ElementName=Root, Converter={StaticResource ToneBackgroundConverter}}"
-            BorderBrush="{Binding Tone, ElementName=Root, Converter={StaticResource ToneForegroundConverter}}">
+            Background="{DynamicResource SurfaceSecondaryBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Success">
+                        <Setter Property="Background" Value="{DynamicResource SuccessSoftBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Warning">
+                        <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Danger">
+                        <Setter Property="Background" Value="{DynamicResource DangerSoftBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Info">
+                        <Setter Property="Background" Value="{DynamicResource InfoSoftBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource InfoBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Accent">
+                        <Setter Property="Background" Value="{DynamicResource AccentSoftBackgroundBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -15,12 +42,35 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <ui:SymbolIcon Grid.Column="0"
+            <ui:SymbolIcon x:Name="ToneIcon"
+                           Grid.Column="0"
                            Symbol="ErrorCircle20"
                            FontSize="16"
                            VerticalAlignment="Top"
                            Margin="0,1,10,0"
-                           Foreground="{Binding Tone, ElementName=Root, Converter={StaticResource ToneForegroundConverter}}" />
+                           Foreground="{DynamicResource TextSecondaryBrush}">
+                <ui:SymbolIcon.Style>
+                    <Style TargetType="ui:SymbolIcon">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Success">
+                                <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Warning">
+                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Danger">
+                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Info">
+                                <Setter Property="Foreground" Value="{DynamicResource InfoBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Accent">
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ui:SymbolIcon.Style>
+            </ui:SymbolIcon>
 
             <StackPanel Grid.Column="1">
                 <TextBlock Text="{Binding Title, ElementName=Root}"
@@ -29,7 +79,8 @@
                            Foreground="{DynamicResource TextPrimaryBrush}"
                            Visibility="{Binding Title, ElementName=Root, Converter={StaticResource StringVisibilityConverter}}" />
                 <TextBlock Text="{Binding Message, ElementName=Root}"
-                           Style="{StaticResource BodyTextStyle}"
+                           FontSize="13"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
                            TextWrapping="Wrap" />
             </StackPanel>
 

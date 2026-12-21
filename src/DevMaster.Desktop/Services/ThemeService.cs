@@ -61,6 +61,15 @@ public sealed class ThemeService : IThemeService
             {
                 dictionaries.Insert(0, replacement);
             }
+
+            app.Dispatcher.Invoke(() =>
+            {
+                foreach (Window window in app.Windows)
+                {
+                    window.InvalidateVisual();
+                    window.UpdateLayout();
+                }
+            });
         }
 
         ThemeChanged?.Invoke(this, useDark);

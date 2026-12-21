@@ -343,14 +343,15 @@
                             <FlowDocumentScrollViewer x:Name="MarkdownScrollViewer"
                                                       Grid.Column="0"
                                                       VerticalScrollBarVisibility="Auto"
+                                                      HorizontalScrollBarVisibility="Disabled"
                                                       IsToolBarVisible="False"
                                                       IsSelectionEnabled="True"
                                                       Focusable="True"
                                                       TextOptions.TextFormattingMode="Display"
                                                       TextOptions.TextRenderingMode="Auto"
                                                       ScrollViewer.PanningMode="VerticalOnly"
-                                                      ScrollViewer.IsDeferredScrollingEnabled="False"
-                                                      ScrollViewer.CanContentScroll="True"
+                                                      ScrollViewer.IsDeferredScrollingEnabled="True"
+                                                      ScrollViewer.CanContentScroll="False"
                                                       Visibility="{Binding ShowReadmePreview, Converter={StaticResource BoolVisibilityConverter}}">
                                 <FlowDocumentScrollViewer.ContextMenu>
                                     <ContextMenu>
@@ -380,22 +381,71 @@
                                     BorderThickness="1,0,0,0"
                                     Padding="10"
                                     Visibility="{Binding HasReadmeOutline, Converter={StaticResource BoolVisibilityConverter}}">
-                                <StackPanel>
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
                                     <TextBlock Text="OUTLINE" Style="{StaticResource MetadataTextStyle}" FontWeight="SemiBold" Margin="0,0,0,8" />
                                     <ListBox ItemsSource="{Binding ReadmeOutline}"
+                                             Grid.Row="1"
                                              BorderThickness="0"
                                              Background="Transparent"
+                                             HorizontalContentAlignment="Stretch"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             ScrollViewer.VerticalScrollBarVisibility="Auto"
                                              SelectionChanged="OnOutlineSelectionChanged">
+                                        <ListBox.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <VirtualizingStackPanel />
+                                            </ItemsPanelTemplate>
+                                        </ListBox.ItemsPanel>
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                <Setter Property="Background" Value="Transparent" />
+                                                <Setter Property="BorderBrush" Value="Transparent" />
+                                                <Setter Property="BorderThickness" Value="1" />
+                                                <Setter Property="Padding" Value="6,5" />
+                                                <Setter Property="Margin" Value="0,1" />
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ListBoxItem">
+                                                            <Border x:Name="ItemBorder"
+                                                                    Background="{TemplateBinding Background}"
+                                                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                                                    CornerRadius="5"
+                                                                    Padding="{TemplateBinding Padding}">
+                                                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+                                                                </Trigger>
+                                                                <Trigger Property="IsSelected" Value="True">
+                                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                                                    <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
                                         <ListBox.ItemTemplate>
                                             <DataTemplate>
                                                 <TextBlock Text="{Binding Title}"
                                                            Style="{StaticResource BodyTextStyle}"
                                                            FontSize="12"
+                                                           Foreground="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=Foreground}"
                                                            TextTrimming="CharacterEllipsis" />
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
-                                </StackPanel>
+                                </Grid>
                             </Border>
                         </Grid>
                     </Grid>
