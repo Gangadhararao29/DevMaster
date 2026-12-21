@@ -97,7 +97,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _viewModelFactory = viewModelFactory;
 
         _navigationService.Navigated += OnNavigated;
-        _themeService.ThemeChanged += (_, dark) => IsDarkTheme = dark;
+        _themeService.ThemeChanged += (_, dark) =>
+        {
+            IsDarkTheme = dark;
+            SyncNotificationBanner();
+            OnPropertyChanged(nameof(NotificationTitle));
+            OnPropertyChanged(nameof(NotificationText));
+            OnPropertyChanged(nameof(NotificationTone));
+        };
         _notificationService.BannerChanged += (_, _) => SyncNotificationBanner();
         _runTracker.ActiveRunsChanged += (_, _) => ActiveProcessCount = _runTracker.ActiveRunCount;
         _session.PropertyChanged += async (_, e) =>
