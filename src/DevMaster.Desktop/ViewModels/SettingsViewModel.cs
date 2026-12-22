@@ -66,7 +66,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDiagnosticsCategory));
         OnPropertyChanged(nameof(IsLogsCategory));
 
-        if (value == "Support & Diagnostics" && Diagnostics is null && !IsLoadingDiagnostics)
+        if (value == "Developer Tools" && LaunchTools.Count == 0)
+        {
+            _ = LoadLaunchToolsAsync();
+        }
+        else if (value == "Data & Backup" && Backups.Count == 0)
+        {
+            _ = RefreshBackupsAsync();
+        }
+        else if (value == "Support & Diagnostics" && Diagnostics is null && !IsLoadingDiagnostics)
         {
             _ = RefreshDiagnosticsAsync();
         }
@@ -129,9 +137,49 @@ public sealed partial class SettingsViewModel : ObservableObject
                     SelectedCategory = _session.SettingsCategory;
                     _session.SettingsCategory = null;
                 }
-                await RefreshAsync();
+                await LoadForActiveCategoryAsync();
             }
         };
+    }
+
+    public async Task LoadForActiveCategoryAsync()
+    {
+        try
+        {
+            var settings = await _desktopSettings.LoadAsync();
+            MinimizeToTrayOnClose = settings.MinimizeToTrayOnClose;
+            ShowTrayIcon = settings.ShowTrayIcon;
+            OfflineMode = settings.OfflineMode;
+            BackupRetentionCount = Math.Clamp(settings.BackupRetentionCount, 1, 100);
+            WorkspaceRootPath = settings.WorkspaceRootPath ?? string.Empty;
+
+            if (SelectedCategory == "Developer Tools" && LaunchTools.Count == 0)
+            {
+                await LoadLaunchToolsAsync();
+            }
+            else if (SelectedCategory == "Data & Backup" && Backups.Count == 0)
+            {
+                await RefreshBackupsAsync();
+            }
+            else if (SelectedCategory == "Support & Diagnostics" && Diagnostics is null && !IsLoadingDiagnostics)
+            {
+                await RefreshDiagnosticsAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("Settings load failed", ex.Message, StatusTone.Danger);
+        }
+    }
+
+    private async Task LoadLaunchToolsAsync()
+    {
+        var tools = await _toolDetector.DetectToolsAsync();
+        LaunchTools.Clear();
+        foreach (var t in tools)
+        {
+            LaunchTools.Add(t);
+        }
     }
 
     [RelayCommand]
@@ -146,13 +194,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             BackupRetentionCount = Math.Clamp(settings.BackupRetentionCount, 1, 100);
             WorkspaceRootPath = settings.WorkspaceRootPath ?? string.Empty;
 
-            var tools = await _toolDetector.DetectToolsAsync();
-            LaunchTools.Clear();
-            foreach (var t in tools)
-            {
-                LaunchTools.Add(t);
-            }
-
+            await LoadLaunchToolsAsync();
             await RefreshBackupsAsync();
         }
         catch (Exception ex)

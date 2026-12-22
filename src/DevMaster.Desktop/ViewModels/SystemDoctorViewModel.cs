@@ -42,6 +42,7 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
     private CancellationTokenSource? _catalogCts;
     private CancellationTokenSource? _diagCts;
     private int _scanVersion;
+    private int _catalogVersion;
 
     [ObservableProperty] private OperationState _scanState = OperationState.Idle;
     [ObservableProperty] private bool _isScanning;
@@ -354,6 +355,8 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
         _catalogCts?.Cancel();
         _catalogCts?.Dispose();
         _catalogCts = null;
+        var catalogVersion = Interlocked.Increment(ref _catalogVersion);
+        IsLoadingToolCatalog = false;
 
         SelectedToolVersions.Clear();
         SelectedToolShadowedPaths.Clear();
@@ -386,11 +389,11 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
 
         if (_versionCatalog.SupportsTool(item.ToolId))
         {
-            _ = LoadSelectedToolCatalogAsync(item.ToolId);
+            _ = LoadSelectedToolCatalogAsync(item.ToolId, catalogVersion);
         }
     }
 
-    private async Task LoadSelectedToolCatalogAsync(string toolId)
+    private async Task LoadSelectedToolCatalogAsync(string toolId, int catalogVersion)
     {
         _catalogCts = new CancellationTokenSource();
         var ct = _catalogCts.Token;
@@ -399,7 +402,7 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
         {
             var offline = OfflineMode || await _offlineModeProvider.IsOfflineAsync(ct);
             var catalog = await _versionCatalog.GetCatalogAsync(toolId, forceRefresh: false, offline: offline, ct);
-            if (!ct.IsCancellationRequested && SelectedTool?.ToolId == toolId)
+            if (catalogVersion == _catalogVersion && !ct.IsCancellationRequested && SelectedTool?.ToolId == toolId)
             {
                 SelectedToolCatalog = catalog;
             }
@@ -407,9 +410,16 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
         catch (OperationCanceledException)
         {
         }
+        catch (Exception)
+        {
+            if (catalogVersion == _catalogVersion)
+            {
+                SelectedToolCatalog = null;
+            }
+        }
         finally
         {
-            if (!ct.IsCancellationRequested)
+            if (catalogVersion == _catalogVersion)
             {
                 IsLoadingToolCatalog = false;
             }

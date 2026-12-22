@@ -39,7 +39,7 @@
                                      Margin="0,0,8,8" />
                 <controls:MetricCard Label="Attention Needed"
                                      Value="{Binding IssueCount}"
-                                     Detail="Missing / Conflict / Stub"
+                                     Detail="Missing / Conflict / Unhealthy"
                                      Tone="Warning"
                                      Margin="0,0,8,8" />
                 <controls:MetricCard Label="Release Feeds"

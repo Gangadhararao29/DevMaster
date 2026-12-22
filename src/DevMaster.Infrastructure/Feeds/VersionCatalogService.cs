@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using DevMaster.Core.Interfaces;
 using DevMaster.Core.Models;
+using DevMaster.Core.Validation;
 using DevMaster.Infrastructure.Runs;
 
 namespace DevMaster.Infrastructure.Feeds;
@@ -19,15 +20,33 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
     private readonly IDevMasterStore _store;
     private readonly IToolCatalogue _catalogue;
     private readonly HttpClient _httpClient;
+    private readonly Func<string, IReadOnlyList<string>, TimeSpan, CancellationToken, Task<(int ExitCode, string Stdout, bool TimedOut, bool Cancelled)>> _processRunner;
 
     public VersionCatalogService(
         IDevMasterStore store,
         IToolCatalogue catalogue,
         HttpClient? httpClient = null)
+        : this(store, catalogue, httpClient, null)
+    {
+    }
+
+    internal VersionCatalogService(
+        IDevMasterStore store,
+        IToolCatalogue catalogue,
+        HttpClient? httpClient,
+        Func<string, IReadOnlyList<string>, TimeSpan, CancellationToken, Task<(int ExitCode, string Stdout, bool TimedOut, bool Cancelled)>>? processRunner)
     {
         _store = store;
         _catalogue = catalogue;
         _httpClient = httpClient ?? SharedHttp;
+        _processRunner = processRunner ?? DefaultRunAsync;
+    }
+
+    private static async Task<(int ExitCode, string Stdout, bool TimedOut, bool Cancelled)> DefaultRunAsync(
+        string exe, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct)
+    {
+        var res = await ProcessRunner.RunAsync(exe, args, timeout: timeout, cancellationToken: ct).ConfigureAwait(false);
+        return (res.ExitCode, res.Stdout, res.TimedOut, res.Cancelled);
     }
 
     public bool SupportsTool(string toolId)
@@ -35,7 +54,9 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
         if (string.IsNullOrWhiteSpace(toolId)) return false;
         if (toolId is "dotnet" or "node" or "npm" or "angular-cli") return true;
         var def = _catalogue.FindById(toolId);
-        return def is not null && (!string.IsNullOrWhiteSpace(def.NpmPackageName) || !string.IsNullOrWhiteSpace(def.WinGetPackageId));
+        return def is not null &&
+               def.InstallStrategy != InstallStrategy.Manual &&
+               (!string.IsNullOrWhiteSpace(def.NpmPackageName) || !string.IsNullOrWhiteSpace(def.WinGetPackageId));
     }
 
     public async Task<VersionCatalogSnapshot> GetCatalogAsync(
@@ -90,6 +111,10 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
             }
             return fresh;
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return cachedSnapshot is not null
@@ -123,7 +148,7 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
             return await FetchNpmCatalogAsync(toolId, npmPkg!, ct).ConfigureAwait(false);
         }
 
-        if (def is not null && !string.IsNullOrWhiteSpace(def.WinGetPackageId))
+        if (def is not null && def.InstallStrategy != InstallStrategy.Manual && !string.IsNullOrWhiteSpace(def.WinGetPackageId))
         {
             return await FetchWinGetCatalogAsync(toolId, def.WinGetPackageId, ct).ConfigureAwait(false);
         }
@@ -315,45 +340,76 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
             IsStale: false);
     }
 
-    private static async Task<VersionCatalogSnapshot> FetchWinGetCatalogAsync(string toolId, string winGetPackageId, CancellationToken ct)
+    private async Task<VersionCatalogSnapshot> FetchWinGetCatalogAsync(string toolId, string winGetPackageId, CancellationToken ct)
     {
-        var result = await ProcessRunner.RunAsync(
+        var result = await _processRunner(
             "winget",
             ["show", "--id", winGetPackageId, "--exact", "--versions", "--accept-source-agreements"],
-            timeout: TimeSpan.FromSeconds(15),
-            cancellationToken: ct).ConfigureAwait(false);
+            TimeSpan.FromSeconds(15),
+            ct).ConfigureAwait(false);
 
+        if (result.Cancelled)
+        {
+            throw new OperationCanceledException(ct);
+        }
+        if (result.TimedOut)
+        {
+            throw new TimeoutException($"WinGet version lookup timed out for '{winGetPackageId}'.");
+        }
         if (result.ExitCode != 0 || string.IsNullOrWhiteSpace(result.Stdout))
         {
-            return Unavailable(toolId, $"WinGet version lookup failed for '{winGetPackageId}'.");
+            throw new InvalidOperationException($"WinGet version lookup failed for '{winGetPackageId}' (exit code {result.ExitCode}).");
         }
 
-        var versions = new List<VersionCatalogEntry>();
-        var lines = result.Stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        return ParseWinGetVersionsOutput(toolId, winGetPackageId, result.Stdout);
+    }
+
+    internal static VersionCatalogSnapshot ParseWinGetVersionsOutput(string toolId, string winGetPackageId, string stdout)
+    {
+        var parsedVersions = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var lines = stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         var versionLineRegex = new Regex(@"^[0-9]+(\.[0-9]+)*([\-+][A-Za-z0-9\.-]+)?$", RegexOptions.Compiled);
 
         foreach (var line in lines)
         {
             var trimmed = line.Trim();
             if (!versionLineRegex.IsMatch(trimmed)) continue;
-            var isPre = trimmed.Contains('-', StringComparison.Ordinal);
-            versions.Add(new VersionCatalogEntry(
-                Version: trimmed,
-                Channel: isPre ? VersionChannel.Preview : VersionChannel.Stable,
-                IsSupported: true));
-            if (versions.Count >= 20) break;
+            if (seen.Add(trimmed))
+            {
+                parsedVersions.Add(trimmed);
+            }
         }
 
-        var latestStable = versions.FirstOrDefault(v => v.Channel == VersionChannel.Stable)?.Version;
-        var latestPre = versions.FirstOrDefault(v => v.Channel == VersionChannel.Preview)?.Version;
+        if (parsedVersions.Count == 0)
+        {
+            return Unavailable(toolId, $"No parseable versions returned by WinGet for '{winGetPackageId}'.");
+        }
+
+        var sorted = parsedVersions
+            .OrderByDescending(v => SemverMatcher.ParseSemver(v))
+            .ThenByDescending(v => v, StringComparer.OrdinalIgnoreCase)
+            .Take(20)
+            .Select(v =>
+            {
+                var isPre = v.Contains('-', StringComparison.Ordinal);
+                return new VersionCatalogEntry(
+                    Version: v,
+                    Channel: isPre ? VersionChannel.Preview : VersionChannel.Stable,
+                    IsSupported: true);
+            })
+            .ToList();
+
+        var latestStable = sorted.FirstOrDefault(v => v.Channel == VersionChannel.Stable)?.Version;
+        var latestPre = sorted.FirstOrDefault(v => v.Channel == VersionChannel.Preview)?.Version;
 
         return new VersionCatalogSnapshot(
             ToolId: toolId,
-            AvailableVersions: versions,
+            AvailableVersions: sorted,
             LatestStableVersion: latestStable,
             LatestLtsVersion: null,
             LatestPrereleaseVersion: latestPre,
-            RecommendedVersion: latestStable ?? versions.FirstOrDefault()?.Version,
+            RecommendedVersion: latestStable ?? sorted.FirstOrDefault()?.Version,
             Source: $"Live (WinGet: {winGetPackageId})",
             RetrievedAt: DateTimeOffset.UtcNow.ToString("O"),
             IsStale: false);

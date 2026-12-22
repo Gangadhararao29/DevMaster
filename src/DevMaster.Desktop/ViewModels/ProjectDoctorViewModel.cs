@@ -28,6 +28,7 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     [ObservableProperty] private bool _offlineMode;
     [ObservableProperty] private OperationState _analysisState = OperationState.Idle;
     [ObservableProperty] private bool _isAnalyzing;
+    [ObservableProperty] private bool _isExecutingAction;
     [ObservableProperty] private ProjectAnalysisReport? _analysisReport;
     [ObservableProperty] private DependencyAnalysisReport? _dependencyReport;
     [ObservableProperty] private DependencyExecutionPlan? _executionPlan;
@@ -119,9 +120,14 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
 
         if (!string.IsNullOrWhiteSpace(_session.DoctorTargetProjectPath))
         {
-            TargetFolder = _session.DoctorTargetProjectPath!;
+            var requestedPath = _session.DoctorTargetProjectPath!;
+            var requestedId = _session.DoctorTargetProjectId;
+            _session.DoctorTargetProjectPath = null;
+            _session.DoctorTargetProjectId = null;
+
+            TargetFolder = requestedPath;
             SelectedSavedProject = SavedProjects.FirstOrDefault(p =>
-                p.Id == _session.DoctorTargetProjectId ||
+                p.Id == requestedId ||
                 p.RootPath.Equals(TargetFolder, StringComparison.OrdinalIgnoreCase));
             await AnalyzeAllAsync();
         }
@@ -316,7 +322,7 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     [RelayCommand]
     public async Task ExecuteDependencyActionAsync(DependencyExecutionAction? action)
     {
-        if (action is null) return;
+        if (action is null || IsExecutingAction) return;
         if (ExecutionPlan is not null &&
             DateTimeOffset.TryParse(ExecutionPlan.ExpiresAt, out var expiresAt) &&
             DateTimeOffset.UtcNow > expiresAt)
@@ -344,17 +350,29 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
 
         if (!approved) return;
 
-        var result = ExecutionPlan is not null
-            ? await _depExecution.ExecuteActionAsync(ExecutionPlan, action, approved: true)
-            : await _depExecution.ExecuteActionAsync(action, approved: true);
-        _notifications.Notify(
-            result.Status == "succeeded" ? "Package updated" : "Package update failed",
-            result.Logs.LastOrDefault() ?? result.Status,
-            result.Status == "succeeded" ? StatusTone.Success : StatusTone.Danger);
-
-        if (result.Status == "succeeded")
+        IsExecutingAction = true;
+        try
         {
-            await AnalyzeAllAsync();
+            var result = ExecutionPlan is not null
+                ? await _depExecution.ExecuteActionAsync(ExecutionPlan, action, approved: true)
+                : await _depExecution.ExecuteActionAsync(action, approved: true);
+            _notifications.Notify(
+                result.Status == "succeeded" ? "Package updated" : "Package update failed",
+                result.Logs.LastOrDefault() ?? result.Status,
+                result.Status == "succeeded" ? StatusTone.Success : StatusTone.Danger);
+
+            if (result.Status == "succeeded")
+            {
+                await AnalyzeAllAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("Package update failed", ex.Message, StatusTone.Danger);
+        }
+        finally
+        {
+            IsExecutingAction = false;
         }
     }
 
