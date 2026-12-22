@@ -7,21 +7,26 @@ using DevMaster.Core.Validation;
 namespace DevMaster.Infrastructure.Dependencies;
 
 /// <summary>
-/// Fetches package metadata from registry.npmjs.org and api.nuget.org with 12-hour SQLite
+/// Fetches package metadata from registry.npmjs.org and api.nuget.org with configurable SQLite
 /// caching, bounded concurrency, and graceful offline/stale fallback.
 /// </summary>
 public sealed class PackageMetadataService : IPackageMetadataService
 {
-    private static readonly TimeSpan MetadataTtl = TimeSpan.FromHours(12);
+    private static readonly TimeSpan DefaultMetadataTtl = TimeSpan.FromHours(12);
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     private readonly IDevMasterStore _store;
     private readonly HttpClient _httpClient;
+    private readonly IDesktopSettingsService? _settingsService;
 
-    public PackageMetadataService(IDevMasterStore store, HttpClient? httpClient = null)
+    public PackageMetadataService(
+        IDevMasterStore store,
+        HttpClient? httpClient = null,
+        IDesktopSettingsService? settingsService = null)
     {
         _store = store;
         _httpClient = httpClient ?? SharedHttp;
+        _settingsService = settingsService;
     }
 
     public async Task<PackageMetadata> GetMetadataAsync(
@@ -35,6 +40,13 @@ public sealed class PackageMetadataService : IPackageMetadataService
         PackageMetadata? cachedMeta = null;
         var cacheFresh = false;
 
+        var ttl = DefaultMetadataTtl;
+        if (_settingsService is not null)
+        {
+            var settings = await _settingsService.LoadAsync(cancellationToken).ConfigureAwait(false);
+            ttl = TimeSpan.FromHours(Math.Clamp(settings.MetadataCacheHours, 1, 168));
+        }
+
         if (cached is not null)
         {
             try
@@ -42,7 +54,7 @@ public sealed class PackageMetadataService : IPackageMetadataService
                 cachedMeta = JsonSerializer.Deserialize<PackageMetadata>(cached.Value.PayloadJson);
                 if (DateTimeOffset.TryParse(cached.Value.FetchedAt, out var fetchedAt))
                 {
-                    cacheFresh = DateTimeOffset.UtcNow - fetchedAt < MetadataTtl;
+                    cacheFresh = DateTimeOffset.UtcNow - fetchedAt < ttl;
                 }
             }
             catch

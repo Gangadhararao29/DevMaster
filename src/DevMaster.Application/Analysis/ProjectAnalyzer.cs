@@ -56,15 +56,31 @@ public sealed partial class ProjectAnalyzer : IProjectAnalyzer
                 techSet.Add(".NET");
                 hasSolutionFile = true;
             }
-            else if (name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase))
+            else if (name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
+                     name.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase) ||
+                     name.Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase))
             {
                 techSet.Add(".NET");
                 await ParseDotNetProjectAsync(file, techSet, requirements, warnings, cancellationToken).ConfigureAwait(false);
+            }
+            else if (name.Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase))
+            {
+                techSet.Add(".NET");
             }
             else if (name.Equals("package.json", StringComparison.OrdinalIgnoreCase))
             {
                 techSet.Add("Node.js");
                 await ParsePackageJsonAsync(file, techSet, requirements, warnings, cancellationToken).ConfigureAwait(false);
+            }
+            else if (name.Equals("pnpm-lock.yaml", StringComparison.OrdinalIgnoreCase))
+            {
+                techSet.Add("Node.js");
+                techSet.Add("pnpm");
+            }
+            else if (name.Equals("yarn.lock", StringComparison.OrdinalIgnoreCase))
+            {
+                techSet.Add("Node.js");
+                techSet.Add("Yarn");
             }
             else if (name.Equals(".nvmrc", StringComparison.OrdinalIgnoreCase) || name.Equals(".node-version", StringComparison.OrdinalIgnoreCase))
             {
@@ -110,17 +126,12 @@ public sealed partial class ProjectAnalyzer : IProjectAnalyzer
                     RequiredKind: "presence",
                     Explanation: $"Container configuration detected in {file.RelPath}."));
             }
-            else if (name.Equals("pyproject.toml", StringComparison.OrdinalIgnoreCase) || name.Equals("requirements.txt", StringComparison.OrdinalIgnoreCase))
+            else if (name.Equals("pyproject.toml", StringComparison.OrdinalIgnoreCase) ||
+                     name.Equals("requirements.txt", StringComparison.OrdinalIgnoreCase) ||
+                     name.Equals(".python-version", StringComparison.OrdinalIgnoreCase))
             {
                 techSet.Add("Python");
-                requirements.Add(new ProjectRequirement(
-                    Id: $"req-python-{file.RelPath}",
-                    ToolId: "python",
-                    DisplayName: "Python",
-                    SourceFile: file.RelPath,
-                    RequiredExpression: ">=3.10.0",
-                    RequiredKind: "semver-range",
-                    Explanation: $"Python project manifest detected at {file.RelPath}."));
+                await ParsePythonRequirementAsync(file, requirements, cancellationToken).ConfigureAwait(false);
             }
             else if (name.Equals("Chart.yaml", StringComparison.OrdinalIgnoreCase) || name.Equals("helmfile.yaml", StringComparison.OrdinalIgnoreCase))
             {
@@ -136,7 +147,7 @@ public sealed partial class ProjectAnalyzer : IProjectAnalyzer
             else if (name.Equals("pom.xml", StringComparison.OrdinalIgnoreCase) || name.Equals("build.gradle", StringComparison.OrdinalIgnoreCase) || name.Equals("build.gradle.kts", StringComparison.OrdinalIgnoreCase))
             {
                 techSet.Add("Java");
-                requirements.Add(new ProjectRequirement($"req-java-{file.RelPath}", "java", "Java JDK", file.RelPath, "*", "presence"));
+                await ParseJavaRequirementAsync(file, requirements, cancellationToken).ConfigureAwait(false);
                 if (name.StartsWith("build.gradle", StringComparison.OrdinalIgnoreCase))
                 {
                     requirements.Add(new ProjectRequirement($"req-gradle-{file.RelPath}", "gradle", "Gradle", file.RelPath, "*", "presence"));
@@ -472,6 +483,104 @@ public sealed partial class ProjectAnalyzer : IProjectAnalyzer
             $"Found {active.Version}, requires {req.RequiredExpression}.",
             explanation,
             req.SuggestedResolution ?? $"Install or activate {req.DisplayName} satisfying {req.RequiredExpression}.");
+    }
+
+    private static async Task ParsePythonRequirementAsync(
+        DiscoveredFileInfo file,
+        List<ProjectRequirement> requirements,
+        CancellationToken ct)
+    {
+        var raw = await File.ReadAllTextAsync(file.FullPath, ct).ConfigureAwait(false);
+        string? constraint = null;
+
+        if (file.Name.Equals("pyproject.toml", StringComparison.OrdinalIgnoreCase))
+        {
+            var match = Regex.Match(raw, @"requires-python\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase);
+            if (match.Success)
+            {
+                constraint = match.Groups[1].Value.Trim();
+            }
+        }
+        else if (file.Name.Equals(".python-version", StringComparison.OrdinalIgnoreCase))
+        {
+            var ver = SemverMatcher.ExtractFirstVersion(raw.Trim());
+            if (!string.IsNullOrWhiteSpace(ver))
+            {
+                constraint = $"^{ver}";
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(constraint))
+        {
+            requirements.Add(new ProjectRequirement(
+                Id: $"req-python-{file.RelPath}",
+                ToolId: "python",
+                DisplayName: "Python",
+                SourceFile: file.RelPath,
+                RequiredExpression: constraint,
+                RequiredKind: "semver-range",
+                Explanation: $"{file.RelPath} declares Python requirement '{constraint}'."));
+        }
+        else
+        {
+            requirements.Add(new ProjectRequirement(
+                Id: $"req-python-{file.RelPath}",
+                ToolId: "python",
+                DisplayName: "Python",
+                SourceFile: file.RelPath,
+                RequiredExpression: "*",
+                RequiredKind: "presence",
+                Explanation: $"Python project manifest detected at {file.RelPath} (no explicit Python version constraint declared)."));
+        }
+    }
+
+    private static async Task ParseJavaRequirementAsync(
+        DiscoveredFileInfo file,
+        List<ProjectRequirement> requirements,
+        CancellationToken ct)
+    {
+        var raw = await File.ReadAllTextAsync(file.FullPath, ct).ConfigureAwait(false);
+        string? majorVer = null;
+
+        if (file.Name.Equals("pom.xml", StringComparison.OrdinalIgnoreCase))
+        {
+            var match = Regex.Match(raw, @"<(?:java\.version|maven\.compiler\.(?:source|release))>\s*(?:1\.)?(\d+)\s*</", RegexOptions.IgnoreCase);
+            if (match.Success)
+            {
+                majorVer = match.Groups[1].Value;
+            }
+        }
+        else
+        {
+            var match = Regex.Match(raw, @"(?:JavaLanguageVersion\.of\(|sourceCompatibility\s*=\s*['""]?(?:JavaVersion\.VERSION_)?(?:1\.)?)(\d+)", RegexOptions.IgnoreCase);
+            if (match.Success)
+            {
+                majorVer = match.Groups[1].Value;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(majorVer))
+        {
+            requirements.Add(new ProjectRequirement(
+                Id: $"req-java-{file.RelPath}",
+                ToolId: "java",
+                DisplayName: "Java JDK",
+                SourceFile: file.RelPath,
+                RequiredExpression: $">={majorVer}.0.0",
+                RequiredKind: "semver-range",
+                Explanation: $"{file.RelPath} targets Java {majorVer}."));
+        }
+        else
+        {
+            requirements.Add(new ProjectRequirement(
+                Id: $"req-java-{file.RelPath}",
+                ToolId: "java",
+                DisplayName: "Java JDK",
+                SourceFile: file.RelPath,
+                RequiredExpression: "*",
+                RequiredKind: "presence",
+                Explanation: $"Java build manifest detected at {file.RelPath} (no explicit JDK version parsed)."));
+        }
     }
 
     private static bool VersionMatches(string version, ProjectRequirement req) =>

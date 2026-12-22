@@ -64,6 +64,21 @@
                     <Button Grid.Column="8" Content="Build Plan" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding GenerateSingleToolPlanCommand}" />
                 </Grid>
 
+                <DockPanel Margin="0,0,0,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="Load Versions" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2" Margin="0,0,6,0" Command="{Binding LoadAvailableVersionsCommand}" />
+                        <Button Content="Latest LTS" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2" Margin="0,0,6,0" Command="{Binding SelectLatestLtsVersionCommand}" />
+                        <Button Content="Latest Stable" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2" Margin="0,0,6,0" Command="{Binding SelectLatestStableVersionCommand}" />
+                        <controls:StatusBadge Text="{Binding CatalogSnapshot.Source, FallbackValue='Manual / Default'}" Tone="Info" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <ComboBox ItemsSource="{Binding CatalogVersions}"
+                              SelectedItem="{Binding SelectedCatalogVersion, Mode=TwoWay}"
+                              DisplayMemberPath="Version"
+                              MinWidth="220"
+                              Margin="0,0,10,0"
+                              ToolTip="Select an available version from the version catalog" />
+                </DockPanel>
+
                 <TextBlock Text="{Binding Availability.Message}"
                            Style="{StaticResource MetadataTextStyle}"
                            TextWrapping="Wrap"

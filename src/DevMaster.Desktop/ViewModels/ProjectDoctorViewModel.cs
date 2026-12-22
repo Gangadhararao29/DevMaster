@@ -26,11 +26,19 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     [ObservableProperty] private string _targetFolder = string.Empty;
     [ObservableProperty] private ProjectRecord? _selectedSavedProject;
     [ObservableProperty] private bool _offlineMode;
+    [ObservableProperty] private OperationState _analysisState = OperationState.Idle;
     [ObservableProperty] private bool _isAnalyzing;
     [ObservableProperty] private ProjectAnalysisReport? _analysisReport;
     [ObservableProperty] private DependencyAnalysisReport? _dependencyReport;
     [ObservableProperty] private DependencyExecutionPlan? _executionPlan;
     [ObservableProperty] private string _dependencySearchQuery = string.Empty;
+    [ObservableProperty] private string _selectedEcosystemFilter = "All";
+    [ObservableProperty] private string _selectedDependencyStatusFilter = "All";
+    [ObservableProperty] private StatusTone _securityAuditTone = StatusTone.Neutral;
+    [ObservableProperty] private string _securityAuditBadgeText = "Not Audited";
+
+    public IReadOnlyList<string> EcosystemFilters { get; } = ["All", "NodeJs", "DotNet"];
+    public IReadOnlyList<string> DependencyStatusFilters { get; } = ["All", "Outdated", "Deprecated", "UpToDate", "MissingLockfile", "Unknown"];
 
     private CancellationTokenSource? _analysisCts;
     private int _analysisVersion;
@@ -99,6 +107,8 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     }
 
     partial void OnDependencySearchQueryChanged(string value) => ApplyDependencyFilter();
+    partial void OnSelectedEcosystemFilterChanged(string value) => ApplyDependencyFilter();
+    partial void OnSelectedDependencyStatusFilterChanged(string value) => ApplyDependencyFilter();
 
     [RelayCommand]
     public async Task InitializeAsync()
@@ -142,7 +152,10 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     [RelayCommand]
     public async Task AnalyzeAllAsync()
     {
-        if (string.IsNullOrWhiteSpace(TargetFolder) || !Directory.Exists(TargetFolder))
+        var targetPath = TargetFolder.Trim();
+        var targetProjectId = SelectedSavedProject?.Id;
+
+        if (string.IsNullOrWhiteSpace(targetPath) || !Directory.Exists(targetPath))
         {
             _notifications.Notify("Invalid folder", "Select an existing project directory to check.", StatusTone.Warning);
             return;
@@ -154,14 +167,31 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
         var ct = _analysisCts.Token;
         var version = Interlocked.Increment(ref _analysisVersion);
 
+        // Reset previous results immediately so stale data can never be mistaken for current results.
+        AnalysisReport = null;
+        DependencyReport = null;
+        ExecutionPlan = null;
+        RequirementChecks.Clear();
+        FilteredDependencies.Clear();
+        OutdatedDependencies.Clear();
+        Vulnerabilities.Clear();
+        ExecutionActions.Clear();
+        SecurityAuditTone = StatusTone.Neutral;
+        SecurityAuditBadgeText = "Auditing...";
+        OnPropertyChanged(nameof(HasAnalysis));
+        OnPropertyChanged(nameof(HasDependencies));
+        OnPropertyChanged(nameof(HasNoRequirements));
+        OnPropertyChanged(nameof(CanFixMismatches));
+
         IsAnalyzing = true;
+        AnalysisState = OperationState.Running;
         StatusHeadline = "Analyzing project requirements, manifests, and dependencies...";
         HeadlineTone = StatusTone.Info;
         try
         {
             var offline = OfflineMode || await _offlineModeProvider.IsOfflineAsync(ct);
             var scan = await _scanner.ScanAllAsync(forceRefresh: false, offline, ct);
-            var analysis = await _analyzer.AnalyzeAsync(TargetFolder, scan.Tools, ct);
+            var analysis = await _analyzer.AnalyzeAsync(targetPath, scan.Tools, ct);
             if (version != _analysisVersion) return;
 
             AnalysisReport = analysis;
@@ -180,9 +210,9 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
                 Ready: analysis.Ready,
                 Summary: $"{analysis.Checks.Count(c => c.Status == RequirementStatus.Satisfied)}/{analysis.Checks.Count} requirements satisfied",
                 PayloadJson: JsonSerializer.Serialize(analysis),
-                ProjectId: SelectedSavedProject?.Id), ct);
+                ProjectId: targetProjectId), ct);
 
-            var depReport = await _depAnalyzer.AnalyzeAsync(TargetFolder, offline, ct);
+            var depReport = await _depAnalyzer.AnalyzeAsync(targetPath, offline, ct);
             if (version != _analysisVersion) return;
 
             DependencyReport = depReport;
@@ -202,12 +232,39 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
             ExecutionActions.Clear();
             foreach (var act in ExecutionPlan.Actions) ExecutionActions.Add(act);
 
+            (SecurityAuditBadgeText, SecurityAuditTone) = depReport.AuditStatus switch
+            {
+                VulnerabilityAuditStatus.Clean => ("Clean", StatusTone.Success),
+                VulnerabilityAuditStatus.VulnerabilitiesFound => (
+                    depReport.Summary.CriticalOrHighVulnerabilities > 0 ? "Critical/High Found" : "Vulnerabilities Found",
+                    depReport.Summary.CriticalOrHighVulnerabilities > 0 ? StatusTone.Danger : StatusTone.Warning),
+                VulnerabilityAuditStatus.IncompleteAnalysis => ("Incomplete Analysis", StatusTone.Warning),
+                VulnerabilityAuditStatus.ScanUnavailable => ("Scan Unavailable", StatusTone.Warning),
+                VulnerabilityAuditStatus.SkippedOffline => ("Skipped Offline", StatusTone.Info),
+                _ => ("Unknown", StatusTone.Neutral)
+            };
+
             StatusHeadline = analysis.Ready
                 ? $"Project '{analysis.ProjectName}' meets all workstation runtime requirements."
                 : $"Project '{analysis.ProjectName}' has {analysis.Checks.Count(c => c.Status != RequirementStatus.Satisfied)} unmet requirement(s).";
-            HeadlineTone = analysis.Ready
-                ? (depReport.Summary.CriticalOrHighVulnerabilities > 0 ? StatusTone.Warning : StatusTone.Success)
-                : StatusTone.Danger;
+
+            // Never show a green status when requirements fail or security audit is not clean.
+            HeadlineTone = !analysis.Ready
+                ? StatusTone.Danger
+                : depReport.AuditStatus switch
+                {
+                    VulnerabilityAuditStatus.VulnerabilitiesFound when depReport.Summary.CriticalOrHighVulnerabilities > 0 => StatusTone.Danger,
+                    VulnerabilityAuditStatus.VulnerabilitiesFound => StatusTone.Warning,
+                    VulnerabilityAuditStatus.IncompleteAnalysis or VulnerabilityAuditStatus.ScanUnavailable or VulnerabilityAuditStatus.SkippedOffline => StatusTone.Warning,
+                    VulnerabilityAuditStatus.Clean => StatusTone.Success,
+                    _ => StatusTone.Warning
+                };
+
+            AnalysisState = offline
+                ? OperationState.Offline
+                : HeadlineTone == StatusTone.Success
+                    ? OperationState.Completed
+                    : OperationState.CompletedWithWarnings;
 
             OnPropertyChanged(nameof(HasAnalysis));
             OnPropertyChanged(nameof(HasDependencies));
@@ -215,16 +272,33 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            StatusHeadline = "Project analysis cancelled.";
-            HeadlineTone = StatusTone.Warning;
+            if (version == _analysisVersion)
+            {
+                AnalysisState = OperationState.Cancelled;
+                StatusHeadline = "Project analysis cancelled.";
+                HeadlineTone = StatusTone.Warning;
+                SecurityAuditTone = StatusTone.Neutral;
+                SecurityAuditBadgeText = "Cancelled";
+            }
         }
         catch (Exception ex)
         {
-            _notifications.Notify("Project check failed", ex.Message, StatusTone.Danger);
+            if (version == _analysisVersion)
+            {
+                AnalysisState = OperationState.Failed;
+                StatusHeadline = $"Project analysis failed: {ex.Message}";
+                HeadlineTone = StatusTone.Danger;
+                SecurityAuditTone = StatusTone.Danger;
+                SecurityAuditBadgeText = "Failed";
+                _notifications.Notify("Project check failed", ex.Message, StatusTone.Danger);
+            }
         }
         finally
         {
-            IsAnalyzing = false;
+            if (version == _analysisVersion)
+            {
+                IsAnalyzing = false;
+            }
         }
     }
 
@@ -290,6 +364,14 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
         if (DependencyReport is null) return;
 
         IEnumerable<NormalizedDependency> items = DependencyReport.Dependencies;
+        if (!string.Equals(SelectedEcosystemFilter, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            items = items.Where(d => d.Ecosystem.ToString().Equals(SelectedEcosystemFilter, StringComparison.OrdinalIgnoreCase));
+        }
+        if (!string.Equals(SelectedDependencyStatusFilter, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            items = items.Where(d => d.Status.ToString().Equals(SelectedDependencyStatusFilter, StringComparison.OrdinalIgnoreCase));
+        }
         if (!string.IsNullOrWhiteSpace(DependencySearchQuery))
         {
             var q = DependencySearchQuery.Trim();

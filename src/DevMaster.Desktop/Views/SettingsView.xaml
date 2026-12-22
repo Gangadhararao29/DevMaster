@@ -86,7 +86,7 @@
             <!-- Active Category Content -->
             <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
-                    <!-- General & Theme -->
+                    <!-- General -->
                     <StackPanel Visibility="{Binding IsGeneralCategory, Converter={StaticResource BoolVisibilityConverter}}">
                         <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,0,12">
                             <StackPanel>
@@ -104,7 +104,10 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
+                    </StackPanel>
 
+                    <!-- Workspace -->
+                    <StackPanel Visibility="{Binding IsWorkspaceCategory, Converter={StaticResource BoolVisibilityConverter}}">
                         <!-- Workspace Root Folder & Bulk Import -->
                         <Border Style="{StaticResource SurfaceCardStyle}">
                             <StackPanel>

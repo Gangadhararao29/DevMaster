@@ -12,6 +12,8 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
 {
     private readonly IToolCatalogue _catalogue;
     private readonly IToolScanner _scanner;
+    private readonly IWorkstationScanService _workstationScan;
+    private readonly IVersionCatalogProvider _versionCatalog;
     private readonly IOfflineModeProvider _offlineModeProvider;
     private readonly IProjectAnalyzer _projectAnalyzer;
     private readonly IPlanGenerator _planGenerator;
@@ -24,6 +26,9 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
 
     [ObservableProperty] private ToolDefinition? _selectedTool;
     [ObservableProperty] private string _targetVersion = string.Empty;
+    [ObservableProperty] private VersionCatalogSnapshot? _catalogSnapshot;
+    [ObservableProperty] private VersionCatalogEntry? _selectedCatalogVersion;
+    [ObservableProperty] private bool _isLoadingVersions;
     [ObservableProperty] private string _actionKind = "install";
     [ObservableProperty] private bool _isWorking;
     [ObservableProperty] private PackageAvailabilityResult? _availability;
@@ -34,14 +39,18 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
     [ObservableProperty] private bool _canRetrySelectedAction;
 
     private CancellationTokenSource? _executionCts;
+    private CancellationTokenSource? _versionCts;
 
     public IReadOnlyList<ToolDefinition> AvailableTools { get; }
+    public ObservableCollection<VersionCatalogEntry> CatalogVersions { get; } = [];
     public ObservableCollection<PlanAction> PlanActions { get; } = [];
     public ObservableCollection<string> SelectedActionLogs { get; } = [];
 
     public SetupAssistantViewModel(
         IToolCatalogue catalogue,
         IToolScanner scanner,
+        IWorkstationScanService workstationScan,
+        IVersionCatalogProvider versionCatalog,
         IOfflineModeProvider offlineModeProvider,
         IProjectAnalyzer projectAnalyzer,
         IPlanGenerator planGenerator,
@@ -54,6 +63,8 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
     {
         _catalogue = catalogue;
         _scanner = scanner;
+        _workstationScan = workstationScan;
+        _versionCatalog = versionCatalog;
         _offlineModeProvider = offlineModeProvider;
         _projectAnalyzer = projectAnalyzer;
         _planGenerator = planGenerator;
@@ -79,6 +90,77 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
                 }
             }
         };
+    }
+
+    partial void OnSelectedCatalogVersionChanged(VersionCatalogEntry? value)
+    {
+        if (value is not null)
+        {
+            TargetVersion = value.Version;
+        }
+    }
+
+    partial void OnSelectedToolChanged(ToolDefinition? value)
+    {
+        CatalogVersions.Clear();
+        CatalogSnapshot = null;
+        SelectedCatalogVersion = null;
+        TargetVersion = string.Empty;
+    }
+
+    [RelayCommand]
+    public async Task LoadAvailableVersionsAsync()
+    {
+        if (SelectedTool is null) return;
+        _versionCts?.Cancel();
+        _versionCts?.Dispose();
+        _versionCts = new CancellationTokenSource();
+        var ct = _versionCts.Token;
+
+        IsLoadingVersions = true;
+        try
+        {
+            var offline = await _offlineModeProvider.IsOfflineAsync(ct);
+            var snapshot = await _versionCatalog.GetCatalogAsync(SelectedTool.Id, forceRefresh: false, offline: offline, ct);
+            if (!ct.IsCancellationRequested)
+            {
+                CatalogSnapshot = snapshot;
+                CatalogVersions.Clear();
+                foreach (var v in snapshot.AvailableVersions)
+                {
+                    CatalogVersions.Add(v);
+                }
+                if (!string.IsNullOrWhiteSpace(snapshot.RecommendedVersion) && string.IsNullOrWhiteSpace(TargetVersion))
+                {
+                    TargetVersion = snapshot.RecommendedVersion;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            IsLoadingVersions = false;
+        }
+    }
+
+    [RelayCommand]
+    public void SelectLatestLtsVersion()
+    {
+        if (!string.IsNullOrWhiteSpace(CatalogSnapshot?.LatestLtsVersion))
+        {
+            TargetVersion = CatalogSnapshot.LatestLtsVersion;
+        }
+    }
+
+    [RelayCommand]
+    public void SelectLatestStableVersion()
+    {
+        if (!string.IsNullOrWhiteSpace(CatalogSnapshot?.LatestStableVersion))
+        {
+            TargetVersion = CatalogSnapshot.LatestStableVersion;
+        }
     }
 
     partial void OnSelectedActionChanged(PlanAction? value)
@@ -234,6 +316,12 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
             SelectedActionLogs.Clear();
             foreach (var l in target.Logs) SelectedActionLogs.Add(l);
             CanRetrySelectedAction = target.Status is PlanActionStatus.Failed or PlanActionStatus.Cancelled;
+
+            if (target.Status == PlanActionStatus.Verified)
+            {
+                var offline = await _offlineModeProvider.IsOfflineAsync(_executionCts.Token);
+                await _workstationScan.ScanAndPersistAsync(forceRefresh: true, offline: offline, _executionCts.Token);
+            }
 
             _notifications.Notify(
                 target.Status == PlanActionStatus.Verified ? "Action verified" : "Action finished",

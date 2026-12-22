@@ -31,7 +31,7 @@ public sealed class SecurityAuditService : ISecurityAuditService
         if (offline)
         {
             return new SecurityAuditOutcome(
-                VulnerabilityAuditStatus.ScanUnavailable,
+                VulnerabilityAuditStatus.SkippedOffline,
                 "Vulnerability audit skipped in offline mode.",
                 findings,
                 sources,

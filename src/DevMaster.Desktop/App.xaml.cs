@@ -75,8 +75,11 @@ public partial class App : System.Windows.Application
         // Phase 5 Dev Doctor Services
         services.AddSingleton<IToolCatalogue, ToolCatalogue>();
         services.AddSingleton<IVersionFeedService, VersionFeedService>();
+        services.AddSingleton<IVersionCatalogProvider, VersionCatalogService>();
+        services.AddSingleton<IDiagnosticCommandService, DiagnosticCommandService>();
         services.AddSingleton<IEnvironmentHealthService, EnvironmentHealthService>();
         services.AddSingleton<IToolScanner, ToolScanner>();
+        services.AddSingleton<IWorkstationScanService, WorkstationScanService>();
         services.AddSingleton<IProjectAnalyzer, ProjectAnalyzer>();
         services.AddSingleton<IPackageMetadataService, PackageMetadataService>();
         services.AddSingleton<IManifestDependencyParser, DevMaster.Application.Dependencies.ManifestDependencyParser>();

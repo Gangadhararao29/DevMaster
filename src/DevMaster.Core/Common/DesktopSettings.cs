@@ -68,9 +68,6 @@ public sealed class DesktopSettings
     public List<string> ScanExclusions { get; set; } =
         [".git", ".vs", "bin", "obj", "node_modules", "dist", "packages", ".angular", ".next", ".venv", "venv", "__pycache__", "target", ".gradle"];
 
-    [JsonPropertyName("databasePathOverride")]
-    public string? DatabasePathOverride { get; set; }
-
     [JsonPropertyName("workspaceRootPath")]
     public string? WorkspaceRootPath { get; set; }
 }

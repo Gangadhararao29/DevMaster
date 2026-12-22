@@ -27,21 +27,28 @@ public sealed record ToolCardItem(
 
 public sealed partial class SystemDoctorViewModel : ObservableObject
 {
-    private readonly IToolScanner _scanner;
+    private readonly IWorkstationScanService _workstationScan;
     private readonly IOfflineModeProvider _offlineModeProvider;
-    private readonly IDevMasterStore _store;
+    private readonly IToolCatalogue _catalogue;
+    private readonly IVersionCatalogProvider _versionCatalog;
+    private readonly IDiagnosticCommandService _diagnosticCommands;
+    private readonly IClipboardService _clipboard;
     private readonly INavigationService _navigation;
     private readonly INotificationService _notifications;
     private readonly WorkspaceSessionState _session;
 
     private List<ToolCardItem> _allTools = [];
     private CancellationTokenSource? _scanCts;
+    private CancellationTokenSource? _catalogCts;
+    private CancellationTokenSource? _diagCts;
     private int _scanVersion;
 
+    [ObservableProperty] private OperationState _scanState = OperationState.Idle;
     [ObservableProperty] private bool _isScanning;
     [ObservableProperty] private bool _offlineMode;
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private string _selectedCategory = "All";
+    [ObservableProperty] private string _selectedStatusFilter = "All";
     [ObservableProperty] private string _lastScannedText = "Not scanned yet";
     [ObservableProperty] private bool _isCachedScan;
     [ObservableProperty] private string _scanStatusBadgeText = "Not scanned";
@@ -49,28 +56,55 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
     [ObservableProperty] private string _overallHealthText = "Unknown";
     [ObservableProperty] private StatusTone _overallHealthTone = StatusTone.Neutral;
     [ObservableProperty] private int _installedCount;
+    [ObservableProperty] private int _totalDetectedCount;
+    [ObservableProperty] private int _missingCount;
+    [ObservableProperty] private int _conflictCount;
+    [ObservableProperty] private int _unhealthyCount;
     [ObservableProperty] private int _issueCount;
     [ObservableProperty] private string _dotNetFeedText = "-";
     [ObservableProperty] private string _nodeFeedText = "-";
 
+    // Tool Details & Diagnostic Command state
+    [ObservableProperty] private ToolCardItem? _selectedTool;
+    [ObservableProperty] private VersionCatalogSnapshot? _selectedToolCatalog;
+    [ObservableProperty] private bool _isLoadingToolCatalog;
+    [ObservableProperty] private bool _isRunningDiagnostic;
+    [ObservableProperty] private string _diagnosticOutputText = "Select a diagnostic command above to inspect live tool output.";
+    [ObservableProperty] private string _diagnosticStatusText = "Idle";
+    [ObservableProperty] private StatusTone _diagnosticStatusTone = StatusTone.Neutral;
+
     public ObservableCollection<ToolCardItem> FilteredTools { get; } = [];
     public ObservableCollection<HealthCheckItem> HealthChecks { get; } = [];
     public ObservableCollection<PathDiagnosticFinding> PathFindings { get; } = [];
+    public ObservableCollection<DetectedVersion> SelectedToolVersions { get; } = [];
+    public ObservableCollection<string> SelectedToolShadowedPaths { get; } = [];
+    public ObservableCollection<DiagnosticCommandDefinition> SelectedToolCommands { get; } = [];
+
+    public bool HasSelectedTool => SelectedTool is not null;
 
     public IReadOnlyList<string> Categories { get; } =
         ["All", "SDK", "Runtime", "Package Manager", "IDE", "Containers", "Cloud", "VCS", "CLI", "Shell", "Database", "Build Tool"];
 
+    public IReadOnlyList<string> StatusFilters { get; } =
+        ["All", "Healthy", "Missing", "Conflict", "Unhealthy", "Unknown"];
+
     public SystemDoctorViewModel(
-        IToolScanner scanner,
+        IWorkstationScanService workstationScan,
         IOfflineModeProvider offlineModeProvider,
-        IDevMasterStore store,
+        IToolCatalogue catalogue,
+        IVersionCatalogProvider versionCatalog,
+        IDiagnosticCommandService diagnosticCommands,
+        IClipboardService clipboard,
         INavigationService navigation,
         INotificationService notifications,
         WorkspaceSessionState session)
     {
-        _scanner = scanner;
+        _workstationScan = workstationScan;
         _offlineModeProvider = offlineModeProvider;
-        _store = store;
+        _catalogue = catalogue;
+        _versionCatalog = versionCatalog;
+        _diagnosticCommands = diagnosticCommands;
+        _clipboard = clipboard;
         _navigation = navigation;
         _notifications = notifications;
         _session = session;
@@ -78,6 +112,12 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
 
     partial void OnSearchQueryChanged(string value) => ApplyFilter();
     partial void OnSelectedCategoryChanged(string value) => ApplyFilter();
+    partial void OnSelectedStatusFilterChanged(string value) => ApplyFilter();
+    partial void OnSelectedToolChanged(ToolCardItem? value)
+    {
+        OnPropertyChanged(nameof(HasSelectedTool));
+        LoadSelectedToolDetails(value);
+    }
 
     [RelayCommand]
     public async Task ScanAsync() => await RunScanInternalAsync(forceRefresh: false);
@@ -125,6 +165,88 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
     [RelayCommand]
     public void CancelScan() => _scanCts?.Cancel();
 
+    [RelayCommand]
+    public void SelectTool(ToolCardItem? item) => SelectedTool = item;
+
+    [RelayCommand]
+    public async Task RunDiagnosticCommandAsync(DiagnosticCommandDefinition? command)
+    {
+        if (command is null) return;
+
+        _diagCts?.Cancel();
+        _diagCts?.Dispose();
+        _diagCts = new CancellationTokenSource();
+        var ct = _diagCts.Token;
+
+        IsRunningDiagnostic = true;
+        DiagnosticStatusText = $"Running {command.CommandPreview}...";
+        DiagnosticStatusTone = StatusTone.Info;
+        DiagnosticOutputText = $"$ {command.CommandPreview}\nRunning...";
+        try
+        {
+            var result = await _diagnosticCommands.ExecuteAsync(command, cancellationToken: ct);
+            DiagnosticOutputText = $"$ {result.CommandPreview}\n\n{result.Output}";
+            if (result.Cancelled)
+            {
+                DiagnosticStatusText = "Cancelled";
+                DiagnosticStatusTone = StatusTone.Warning;
+            }
+            else if (result.TimedOut)
+            {
+                DiagnosticStatusText = $"Timed out ({result.DurationMs} ms)";
+                DiagnosticStatusTone = StatusTone.Warning;
+            }
+            else if (result.Succeeded)
+            {
+                DiagnosticStatusText = $"Exit 0 ({result.DurationMs} ms)";
+                DiagnosticStatusTone = StatusTone.Success;
+            }
+            else
+            {
+                DiagnosticStatusText = $"Exit {result.ExitCode} ({result.DurationMs} ms)";
+                DiagnosticStatusTone = StatusTone.Danger;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            DiagnosticStatusText = "Cancelled";
+            DiagnosticStatusTone = StatusTone.Warning;
+        }
+        catch (Exception ex)
+        {
+            DiagnosticStatusText = "Failed";
+            DiagnosticStatusTone = StatusTone.Danger;
+            DiagnosticOutputText = $"$ {command.CommandPreview}\n\nError: {ex.Message}";
+        }
+        finally
+        {
+            IsRunningDiagnostic = false;
+        }
+    }
+
+    [RelayCommand]
+    public void CancelDiagnosticCommand() => _diagCts?.Cancel();
+
+    [RelayCommand]
+    public void CopyDiagnosticOutput()
+    {
+        if (string.IsNullOrWhiteSpace(DiagnosticOutputText)) return;
+        if (_clipboard.TrySetText(DiagnosticOutputText))
+        {
+            _notifications.Notify("Copied", "Diagnostic output copied to clipboard.", StatusTone.Info);
+        }
+    }
+
+    [RelayCommand]
+    public void CopyDiagnosticCommandText(DiagnosticCommandDefinition? command)
+    {
+        if (command is null) return;
+        if (_clipboard.TrySetText(command.CommandPreview))
+        {
+            _notifications.Notify("Copied", $"Copied '{command.CommandPreview}'.", StatusTone.Info);
+        }
+    }
+
     private async Task RunScanInternalAsync(bool forceRefresh)
     {
         _scanCts?.Cancel();
@@ -134,18 +256,23 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
         var version = Interlocked.Increment(ref _scanVersion);
 
         IsScanning = true;
+        ScanState = OperationState.Running;
         try
         {
             var offline = OfflineMode || await _offlineModeProvider.IsOfflineAsync(ct);
-            var bundle = await _scanner.ScanAllAsync(forceRefresh, offline, ct);
+            var snapshot = await _workstationScan.ScanAndPersistAsync(forceRefresh, offline, ct);
             if (version != _scanVersion) return;
+
+            var bundle = snapshot.Bundle;
+            var metrics = snapshot.Metrics;
+
             IsCachedScan = bundle.FromCache;
             var localTime = DateTimeOffset.Parse(bundle.ScannedAt).LocalDateTime;
             LastScannedText = bundle.FromCache
                 ? $"Cached • {localTime:HH:mm:ss}"
                 : $"Fresh scan • {localTime:HH:mm:ss}";
-            ScanStatusBadgeText = bundle.FromCache ? "Cached" : "Fresh";
-            ScanStatusBadgeTone = bundle.FromCache ? StatusTone.Info : StatusTone.Success;
+            ScanStatusBadgeText = bundle.FromCache ? "Cached" : offline ? "Offline" : "Fresh";
+            ScanStatusBadgeTone = bundle.FromCache ? StatusTone.Info : offline ? StatusTone.Warning : StatusTone.Success;
 
             OverallHealthText = bundle.Health.OverallStatus.ToString();
             OverallHealthTone = bundle.Health.OverallStatus switch
@@ -156,8 +283,12 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
                 _ => StatusTone.Neutral
             };
 
-            InstalledCount = bundle.Tools.Count(t => t.Status is DetectionStatus.Installed or DetectionStatus.Conflict);
-            IssueCount = bundle.Tools.Count(t => t.Status is DetectionStatus.Missing or DetectionStatus.Unhealthy or DetectionStatus.Conflict);
+            InstalledCount = metrics.HealthyCount;
+            TotalDetectedCount = metrics.DetectedCount;
+            MissingCount = metrics.MissingCount;
+            ConflictCount = metrics.ConflictCount;
+            UnhealthyCount = metrics.UnhealthyCount;
+            IssueCount = metrics.IssueCount;
 
             if (bundle.Feeds is not null)
             {
@@ -174,30 +305,114 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
             _allTools = bundle.Tools.Select(t => BuildToolCard(t, bundle.Feeds)).ToList();
             ApplyFilter();
 
-            if (!bundle.FromCache)
+            if (SelectedTool is not null)
             {
-                await _store.InsertScanHistoryAsync(new ScanHistoryEntry(
-                    Id: $"scan-sys-{Guid.NewGuid():N}"[..18],
-                    ScannedAt: bundle.ScannedAt,
-                    Kind: "system-scan",
-                    ProjectPath: null,
-                    ProjectName: Environment.MachineName,
-                    Ready: bundle.Health.OverallStatus == HealthState.Healthy,
-                    Summary: bundle.Health.Summary,
-                    PayloadJson: JsonSerializer.Serialize(bundle)));
+                SelectedTool = _allTools.FirstOrDefault(t => t.ToolId == SelectedTool.ToolId);
+            }
+            else if (FilteredTools.Count > 0)
+            {
+                SelectedTool = FilteredTools[0];
+            }
+
+            ScanState = bundle.FromCache
+                ? OperationState.Cached
+                : offline
+                    ? OperationState.Offline
+                    : bundle.Health.OverallStatus == HealthState.Healthy
+                        ? OperationState.Completed
+                        : OperationState.CompletedWithWarnings;
+        }
+        catch (OperationCanceledException)
+        {
+            if (version == _scanVersion)
+            {
+                LastScannedText = "Cancelled";
+                ScanStatusBadgeText = "Cancelled";
+                ScanStatusBadgeTone = StatusTone.Warning;
+                ScanState = OperationState.Cancelled;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (version == _scanVersion)
+            {
+                ScanState = OperationState.Failed;
+                _notifications.Notify("System scan failed", ex.Message, StatusTone.Danger);
+            }
+        }
+        finally
+        {
+            if (version == _scanVersion)
+            {
+                IsScanning = false;
+            }
+        }
+    }
+
+    private void LoadSelectedToolDetails(ToolCardItem? item)
+    {
+        _catalogCts?.Cancel();
+        _catalogCts?.Dispose();
+        _catalogCts = null;
+
+        SelectedToolVersions.Clear();
+        SelectedToolShadowedPaths.Clear();
+        SelectedToolCommands.Clear();
+        SelectedToolCatalog = null;
+        DiagnosticOutputText = "Select a diagnostic command above to inspect live tool output.";
+        DiagnosticStatusText = "Idle";
+        DiagnosticStatusTone = StatusTone.Neutral;
+
+        if (item is null) return;
+
+        foreach (var v in item.Detection.Versions)
+        {
+            SelectedToolVersions.Add(v);
+        }
+
+        if (item.Detection.PathResolution?.ShadowedPaths is { Count: > 0 } shadowed)
+        {
+            foreach (var p in shadowed)
+            {
+                SelectedToolShadowedPaths.Add(p);
+            }
+        }
+
+        var def = _catalogue.FindById(item.ToolId);
+        foreach (var cmd in _diagnosticCommands.GetCommandsForTool(item.ToolId, def))
+        {
+            SelectedToolCommands.Add(cmd);
+        }
+
+        if (_versionCatalog.SupportsTool(item.ToolId))
+        {
+            _ = LoadSelectedToolCatalogAsync(item.ToolId);
+        }
+    }
+
+    private async Task LoadSelectedToolCatalogAsync(string toolId)
+    {
+        _catalogCts = new CancellationTokenSource();
+        var ct = _catalogCts.Token;
+        IsLoadingToolCatalog = true;
+        try
+        {
+            var offline = OfflineMode || await _offlineModeProvider.IsOfflineAsync(ct);
+            var catalog = await _versionCatalog.GetCatalogAsync(toolId, forceRefresh: false, offline: offline, ct);
+            if (!ct.IsCancellationRequested && SelectedTool?.ToolId == toolId)
+            {
+                SelectedToolCatalog = catalog;
             }
         }
         catch (OperationCanceledException)
         {
-            LastScannedText = "Cancelled";
-        }
-        catch (Exception ex)
-        {
-            _notifications.Notify("System scan failed", ex.Message, StatusTone.Danger);
         }
         finally
         {
-            IsScanning = false;
+            if (!ct.IsCancellationRequested)
+            {
+                IsLoadingToolCatalog = false;
+            }
         }
     }
 
@@ -207,6 +422,18 @@ public sealed partial class SystemDoctorViewModel : ObservableObject
         if (!string.Equals(SelectedCategory, "All", StringComparison.OrdinalIgnoreCase))
         {
             query = query.Where(t => t.Category.Equals(SelectedCategory, StringComparison.OrdinalIgnoreCase));
+        }
+        if (!string.Equals(SelectedStatusFilter, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(t => SelectedStatusFilter switch
+            {
+                "Healthy" => t.Detection.Status == DetectionStatus.Installed,
+                "Missing" => t.Detection.Status == DetectionStatus.Missing,
+                "Conflict" => t.Detection.Status == DetectionStatus.Conflict,
+                "Unhealthy" => t.Detection.Status == DetectionStatus.Unhealthy,
+                "Unknown" => t.Detection.Status == DetectionStatus.Unknown,
+                _ => true
+            });
         }
         if (!string.IsNullOrWhiteSpace(SearchQuery))
         {

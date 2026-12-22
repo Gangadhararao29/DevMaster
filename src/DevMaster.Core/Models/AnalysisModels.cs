@@ -129,7 +129,8 @@ public enum VulnerabilityAuditStatus
     Clean,
     VulnerabilitiesFound,
     ScanUnavailable,
-    IncompleteAnalysis
+    IncompleteAnalysis,
+    SkippedOffline
 }
 
 public sealed record ParsedManifestDependency(

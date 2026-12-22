@@ -4,8 +4,8 @@
              xmlns:controls="clr-namespace:DevMaster.Desktop.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <controls:PageHeader Title="Overview"
-                                 Description="Unified developer command center: workstation health, managed projects, active runs, and recent activity.">
+            <controls:PageHeader Title="Developer Overview"
+                                 Description="Your workstation, development projects and active activities.">
                 <controls:PageHeader.ActionsContent>
                     <StackPanel Orientation="Horizontal">
                         <Button Content="+ Add Project"
@@ -142,13 +142,12 @@
                                           Subtitle="Jump directly into core DevMaster workflows"
                                           Margin="0,0,0,12">
                         <WrapPanel Orientation="Horizontal">
-                            <Button Content="Open Workspaces" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenWorkspacesCommand}" Margin="0,0,8,8" />
-                            <Button Content="Load Sample Project" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding LoadSampleProjectCommand}" Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}" Margin="0,0,8,8" />
+                            <Button Content="Workspaces" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenWorkspacesCommand}" Margin="0,0,8,8" />
                             <Button Content="System Doctor" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenSystemDoctorCommand}" Margin="0,0,8,8" />
                             <Button Content="Project Doctor" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenProjectDoctorCommand}" Margin="0,0,8,8" />
                             <Button Content="Setup Assistant" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenSetupAssistantCommand}" Margin="0,0,8,8" />
-                            <Button Content="Profiles" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenProfilesCommand}" Margin="0,0,8,8" />
-                            <Button Content="Export Report" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenReportsCommand}" Margin="0,0,8,8" />
+                            <Button Content="Active Runs" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenActiveRunsCommand}" Margin="0,0,8,8" />
+                            <Button Content="Load Sample Project" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding LoadSampleProjectCommand}" Visibility="{Binding ShowSampleProjectOption, Converter={StaticResource BoolVisibilityConverter}}" Margin="0,0,8,8" />
                         </WrapPanel>
                     </controls:SectionCard>
 

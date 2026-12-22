@@ -31,6 +31,16 @@ DevMaster has no Node.js runtime requirement, web server, embedded browser, WebV
 - Check outdated packages and security advisories.
 - Preserve read-only repository analysis and require approval before remediation actions.
 
+#### Ecosystem Support Matrix
+
+| Ecosystem | Runtime Detection | Version Intelligence | Dependency Analysis | Security Auditing | Automated Remediation |
+|---|---|---|---|---|---|
+| .NET | Yes | Yes (dotnet release-metadata) | Yes (`.csproj`, `.fsproj`, CPM, `packages.lock.json`) | Yes (`dotnet list --vulnerable` / NuGet) | Yes (with approval) |
+| Node.js / npm / pnpm / Yarn | Yes | Yes (`nodejs.org`, `registry.npmjs.org`) | Yes (`package.json`, lockfiles) | Yes (npm bulk advisory) | Yes (with approval) |
+| Python | Yes | WinGet / catalog | Manifest detection (`pyproject.toml`, `requirements.txt`) | No | Tool install via WinGet |
+| Java / Gradle | Yes | WinGet / catalog | Manifest detection (`pom.xml`, `build.gradle`) | No | Tool install via WinGet |
+| Docker / Kubernetes / Helm / Terraform | Yes | WinGet / catalog | Config/manifest detection | No | Tool install via WinGet |
+
 ### Setup and Profiles
 
 - Check WinGet package availability and build remediation plans.

@@ -128,9 +128,25 @@
                         <UniformGrid Columns="4" Margin="0,0,0,12">
                             <controls:MetricCard Label="Total Dependencies" Value="{Binding DependencyReport.Summary.Total}" Detail="Direct + Transitive" Tone="Info" Margin="0,0,8,0" />
                             <controls:MetricCard Label="Outdated" Value="{Binding DependencyReport.Summary.Outdated}" Detail="Patch/Minor/Major" Tone="Warning" Margin="0,0,8,0" />
-                            <controls:MetricCard Label="Vulnerabilities" Value="{Binding DependencyReport.Summary.VulnerabilitiesTotal}" Detail="{Binding DependencyReport.AuditStatus}" Tone="Danger" Margin="0,0,8,0" />
+                            <controls:MetricCard Label="Vulnerabilities" Value="{Binding DependencyReport.Summary.VulnerabilitiesTotal}" Detail="{Binding SecurityAuditBadgeText}" Tone="{Binding SecurityAuditTone}" Margin="0,0,8,0" />
                             <controls:MetricCard Label="Compatible Updates" Value="{Binding DependencyReport.Summary.CompatibleUpdates}" Detail="Within declared range/TFM" Tone="Success" />
                         </UniformGrid>
+
+                        <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="Analysis Warnings &amp; Completeness" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,6" />
+                                <TextBlock Text="No completeness or metadata warnings."
+                                           Style="{StaticResource MetadataTextStyle}"
+                                           Visibility="{Binding DependencyReport.Warnings.Count, Converter={StaticResource CountVisibilityConverter}, ConverterParameter=Invert}" />
+                                <ItemsControl ItemsSource="{Binding DependencyReport.Warnings}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap" Margin="0,0,0,3" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
 
                         <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,10">
                             <StackPanel>
@@ -152,10 +168,22 @@
             <!-- 3. Dependencies -->
             <TabItem Header="Dependencies">
                 <DockPanel Margin="8">
-                    <controls:SearchBox DockPanel.Dock="Top"
-                                        Text="{Binding DependencySearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                        Placeholder="Search packages by name or manifest..."
-                                        Margin="0,0,0,8" />
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <ComboBox DockPanel.Dock="Right"
+                                  Width="150"
+                                  ItemsSource="{Binding DependencyStatusFilters}"
+                                  SelectedItem="{Binding SelectedDependencyStatusFilter, Mode=TwoWay}"
+                                  Margin="8,0,0,0"
+                                  ToolTip="Filter by dependency status" />
+                        <ComboBox DockPanel.Dock="Right"
+                                  Width="120"
+                                  ItemsSource="{Binding EcosystemFilters}"
+                                  SelectedItem="{Binding SelectedEcosystemFilter, Mode=TwoWay}"
+                                  Margin="8,0,0,0"
+                                  ToolTip="Filter by ecosystem" />
+                        <controls:SearchBox Text="{Binding DependencySearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Placeholder="Search packages by name or manifest..." />
+                    </DockPanel>
                     <DataGrid ItemsSource="{Binding FilteredDependencies}"
                               AutoGenerateColumns="False"
                               IsReadOnly="True"
@@ -196,7 +224,7 @@
                 <DockPanel Margin="8">
                     <Border DockPanel.Dock="Top" Style="{StaticResource CompactCardStyle}" Margin="0,0,0,8">
                         <DockPanel>
-                            <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding DependencyReport.AuditStatus, FallbackValue='None'}" Tone="Warning" />
+                            <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding SecurityAuditBadgeText}" Tone="{Binding SecurityAuditTone}" />
                             <TextBlock Text="{Binding DependencyReport.AuditSummary, FallbackValue='Run analysis to inspect vulnerability advisories.'}" Style="{StaticResource BodyTextStyle}" />
                         </DockPanel>
                     </Border>
@@ -241,6 +269,11 @@
                                                 <Run Text=")" />
                                             </TextBlock>
                                             <TextBlock Text="{Binding DisplayCommand}" Style="{StaticResource MonospaceTextStyle}" />
+                                            <TextBlock Text="{Binding WorkingDirectory, StringFormat='Working directory: {0}'}" Style="{StaticResource MetadataTextStyle}" />
+                                            <TextBlock Text="{Binding BreakingChangeWarning}" Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap"
+                                                       Visibility="{Binding BreakingChangeWarning, Converter={StaticResource StringVisibilityConverter}}" />
+                                            <TextBlock Text="{Binding ReasonUnavailable}" Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap"
+                                                       Visibility="{Binding ReasonUnavailable, Converter={StaticResource StringVisibilityConverter}}" />
                                         </StackPanel>
                                     </DockPanel>
                                 </Border>

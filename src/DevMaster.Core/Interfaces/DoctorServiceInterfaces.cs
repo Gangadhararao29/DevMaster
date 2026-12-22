@@ -179,3 +179,43 @@ public interface IScanComparisonService
 {
     ScanComparisonReport Compare(ScanHistoryEntry baseline, ScanHistoryEntry target);
 }
+
+public sealed record WorkstationScanSnapshot(
+    SystemScanBundle Bundle,
+    WorkstationScanMetrics Metrics,
+    bool IsRestoredFromHistory);
+
+/// <summary>
+/// Unified application service for executing, evaluating, persisting, and restoring workstation scans.
+/// </summary>
+public interface IWorkstationScanService
+{
+    Task<WorkstationScanSnapshot> ScanAndPersistAsync(
+        bool forceRefresh = false,
+        bool offline = false,
+        CancellationToken cancellationToken = default);
+
+    Task<WorkstationScanSnapshot?> GetLatestPersistedScanAsync(
+        CancellationToken cancellationToken = default);
+
+    WorkstationScanMetrics ComputeMetrics(IReadOnlyList<DetectionResult> tools);
+}
+
+public interface IVersionCatalogProvider
+{
+    bool SupportsTool(string toolId);
+    Task<VersionCatalogSnapshot> GetCatalogAsync(
+        string toolId,
+        bool forceRefresh = false,
+        bool offline = false,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IDiagnosticCommandService
+{
+    IReadOnlyList<DiagnosticCommandDefinition> GetCommandsForTool(string toolId, ToolDefinition? toolDefinition = null);
+    Task<DiagnosticCommandResult> ExecuteAsync(
+        DiagnosticCommandDefinition command,
+        string? workingDirectory = null,
+        CancellationToken cancellationToken = default);
+}

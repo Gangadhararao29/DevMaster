@@ -42,6 +42,11 @@ public sealed partial class WorkspacesViewModel : ObservableObject
     [ObservableProperty]
     private string? _workspaceRootPath;
 
+    [ObservableProperty]
+    private bool _isCompactGridView = true;
+
+    public IReadOnlyList<string> SortOptions { get; } = ["LastOpened", "Name", "Repos", "Favourite"];
+
     public ObservableCollection<ProjectRecord> FilteredProjects { get; } = [];
 
     public bool HasNoProjects => !IsLoading && FilteredProjects.Count == 0;
@@ -111,7 +116,7 @@ public sealed partial class WorkspacesViewModel : ObservableObject
     [RelayCommand]
     private void ImportWorkspaceRoot()
     {
-        _session.SettingsCategory = "General";
+        _session.SettingsCategory = "Workspace";
         _navigation.Navigate(NavigationPageKey.Settings);
     }
 
@@ -251,6 +256,35 @@ public sealed partial class WorkspacesViewModel : ObservableObject
     [RelayCommand]
     private void OpenProjectEditor() => _navigation.Navigate(NavigationPageKey.ProjectEditor);
 
+    [RelayCommand]
+    private void RunProjectDoctor(ProjectRecord? project)
+    {
+        var target = project ?? SelectedProject;
+        if (target is null) return;
+        _session.DoctorTargetProjectId = target.Id;
+        _session.DoctorTargetProjectPath = target.RootPath;
+        _navigation.Navigate(NavigationPageKey.ProjectDoctor);
+    }
+
+    [RelayCommand]
+    private void OpenProjectFolder(ProjectRecord? project)
+    {
+        var target = project ?? SelectedProject;
+        if (target is null || !System.IO.Directory.Exists(target.RootPath)) return;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = target.RootPath,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify("Could not open folder", ex.Message, StatusTone.Warning);
+        }
+    }
+
     private void ApplyFilter()
     {
         IEnumerable<ProjectRecord> query = _allProjects;
@@ -267,15 +301,19 @@ public sealed partial class WorkspacesViewModel : ObservableObject
                 p.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 p.Description.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 p.RootPath.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                p.Tags.Any(t => t.Contains(q, StringComparison.OrdinalIgnoreCase)));
+                p.Tags.Any(t => t.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
+                p.Repositories.Any(r =>
+                    r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    r.Type.Contains(q, StringComparison.OrdinalIgnoreCase)));
         }
 
         query = SortBy switch
         {
             "Name" => query.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase),
             "Repos" => query.OrderByDescending(p => p.Repositories.Count).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase),
-            _ => query.OrderByDescending(p => p.IsFavourite)
-                      .ThenByDescending(p => p.LastOpenedAtUtc ?? DateTimeOffset.MinValue)
+            "Favourite" => query.OrderByDescending(p => p.IsFavourite).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase),
+            _ => query.OrderByDescending(p => p.LastOpenedAtUtc ?? DateTimeOffset.MinValue)
+                      .ThenByDescending(p => p.IsFavourite)
                       .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
         };
 

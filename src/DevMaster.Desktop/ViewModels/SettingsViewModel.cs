@@ -47,24 +47,26 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _logSearchText = string.Empty;
     [ObservableProperty] private string _logLevelFilter = "All";
 
-    public IReadOnlyList<string> Categories { get; } = ["General", "Developer Tools", "Storage & Migration", "Diagnostics", "Logs"];
+    public IReadOnlyList<string> Categories { get; } = ["General", "Workspace", "Developer Tools", "Data & Backup", "Support & Diagnostics"];
     public IReadOnlyList<string> LogLevelFilters { get; } = ["All", "Fatal", "Error", "Warning", "Information", "Debug", "Trace"];
     public ObservableCollection<string> FilteredRecentLogLines { get; } = [];
     public bool IsGeneralCategory => SelectedCategory == "General";
+    public bool IsWorkspaceCategory => SelectedCategory == "Workspace";
     public bool IsDeveloperToolsCategory => SelectedCategory == "Developer Tools";
-    public bool IsStorageCategory => SelectedCategory == "Storage & Migration";
-    public bool IsDiagnosticsCategory => SelectedCategory == "Diagnostics";
-    public bool IsLogsCategory => SelectedCategory == "Logs";
+    public bool IsStorageCategory => SelectedCategory == "Data & Backup";
+    public bool IsDiagnosticsCategory => SelectedCategory == "Support & Diagnostics";
+    public bool IsLogsCategory => SelectedCategory == "Support & Diagnostics";
 
     partial void OnSelectedCategoryChanged(string value)
     {
         OnPropertyChanged(nameof(IsGeneralCategory));
+        OnPropertyChanged(nameof(IsWorkspaceCategory));
         OnPropertyChanged(nameof(IsDeveloperToolsCategory));
         OnPropertyChanged(nameof(IsStorageCategory));
         OnPropertyChanged(nameof(IsDiagnosticsCategory));
         OnPropertyChanged(nameof(IsLogsCategory));
 
-        if ((value == "Diagnostics" || value == "Logs") && Diagnostics is null && !IsLoadingDiagnostics)
+        if (value == "Support & Diagnostics" && Diagnostics is null && !IsLoadingDiagnostics)
         {
             _ = RefreshDiagnosticsAsync();
         }

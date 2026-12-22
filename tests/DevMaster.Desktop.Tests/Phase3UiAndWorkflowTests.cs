@@ -21,15 +21,20 @@ public sealed class Phase3UiAndWorkflowTests
             Assert.True(vm.IsGeneralCategory);
             Assert.False(vm.IsDeveloperToolsCategory);
 
-            vm.SelectedCategory = "Developer Tools";
+            vm.SelectedCategory = "Workspace";
             Assert.False(vm.IsGeneralCategory);
+            Assert.True(vm.IsWorkspaceCategory);
+
+            vm.SelectedCategory = "Developer Tools";
+            Assert.False(vm.IsWorkspaceCategory);
             Assert.True(vm.IsDeveloperToolsCategory);
 
-            vm.SelectedCategory = "Storage & Migration";
+            vm.SelectedCategory = "Data & Backup";
             Assert.True(vm.IsStorageCategory);
 
-            vm.SelectedCategory = "Diagnostics";
+            vm.SelectedCategory = "Support & Diagnostics";
             Assert.True(vm.IsDiagnosticsCategory);
+            Assert.True(vm.IsLogsCategory);
 
             vm.SetDarkThemeCommand.Execute(null);
             Assert.True(vm.IsDarkTheme);

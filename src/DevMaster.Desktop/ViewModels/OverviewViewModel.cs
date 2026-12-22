@@ -13,7 +13,7 @@ public sealed partial class OverviewViewModel : ObservableObject
     private readonly IDevMasterStore _store;
     private readonly IDesktopSettingsService _desktopSettings;
     private readonly IOfflineModeProvider _offlineModeProvider;
-    private readonly IToolScanner _scanner;
+    private readonly IWorkstationScanService _workstationScan;
     private readonly IRunManager _runManager;
     private readonly IDialogService _dialogService;
     private readonly ISampleProjectService _sampleService;
@@ -21,12 +21,14 @@ public sealed partial class OverviewViewModel : ObservableObject
     private readonly INotificationService _notifications;
     private readonly WorkspaceSessionState _session;
 
+    [ObservableProperty] private OperationState _scanState = OperationState.Idle;
+    [ObservableProperty] private bool _isScanning;
     [ObservableProperty] private string _workstationHealthValue = "Not Scanned";
     [ObservableProperty] private string _workstationHealthDetail = "Click Scan Workstation to inspect installed tools";
     [ObservableProperty] private StatusTone _workstationHealthTone = StatusTone.Info;
-    [ObservableProperty] private string _installedToolsValue = "0";
-    [ObservableProperty] private string _missingToolsValue = "0";
-    [ObservableProperty] private string _attentionRequiredValue = "0";
+    [ObservableProperty] private string _installedToolsValue = "-";
+    [ObservableProperty] private string _missingToolsValue = "-";
+    [ObservableProperty] private string _attentionRequiredValue = "-";
     [ObservableProperty] private string _activeProjectsValue = "0";
     [ObservableProperty] private string _runningProcessesValue = "0";
     [ObservableProperty] private string? _workspaceRootPath;
@@ -44,7 +46,7 @@ public sealed partial class OverviewViewModel : ObservableObject
         IDevMasterStore store,
         IDesktopSettingsService desktopSettings,
         IOfflineModeProvider offlineModeProvider,
-        IToolScanner scanner,
+        IWorkstationScanService workstationScan,
         IRunManager runManager,
         IDialogService dialogService,
         ISampleProjectService sampleService,
@@ -55,7 +57,7 @@ public sealed partial class OverviewViewModel : ObservableObject
         _store = store;
         _desktopSettings = desktopSettings;
         _offlineModeProvider = offlineModeProvider;
-        _scanner = scanner;
+        _workstationScan = workstationScan;
         _runManager = runManager;
         _dialogService = dialogService;
         _sampleService = sampleService;
@@ -104,10 +106,21 @@ public sealed partial class OverviewViewModel : ObservableObject
             RecentProjects.Add(p);
         }
 
-        var latestTools = await _store.GetLatestToolDetectionsAsync();
-        if (latestTools.Count > 0)
+        var latestSnapshot = await _workstationScan.GetLatestPersistedScanAsync();
+        if (latestSnapshot is not null)
         {
-            UpdateToolMetrics(latestTools);
+            ApplyWorkstationSnapshot(latestSnapshot);
+            ScanState = OperationState.Cached;
+        }
+        else
+        {
+            WorkstationHealthValue = "Not Scanned";
+            WorkstationHealthDetail = "Click Scan Workstation to inspect installed tools";
+            WorkstationHealthTone = StatusTone.Info;
+            InstalledToolsValue = "-";
+            MissingToolsValue = "-";
+            AttentionRequiredValue = "-";
+            ScanState = OperationState.Idle;
         }
 
         var scans = await _store.ListScanHistoryAsync(limit: 8);
@@ -123,25 +136,33 @@ public sealed partial class OverviewViewModel : ObservableObject
     [RelayCommand]
     public async Task QuickScanWorkstationAsync()
     {
+        if (IsScanning) return;
+        IsScanning = true;
+        ScanState = OperationState.Running;
         try
         {
             var offline = await _offlineModeProvider.IsOfflineAsync();
-            var bundle = await _scanner.ScanAllAsync(forceRefresh: true, offline: offline);
-            UpdateToolMetrics(bundle.Tools);
-            WorkstationHealthValue = bundle.Health.OverallStatus.ToString();
-            WorkstationHealthDetail = bundle.Health.Summary;
-            WorkstationHealthTone = bundle.Health.OverallStatus switch
-            {
-                HealthState.Healthy => StatusTone.Success,
-                HealthState.Degraded => StatusTone.Warning,
-                HealthState.Unhealthy => StatusTone.Danger,
-                _ => StatusTone.Neutral
-            };
-            _notifications.Notify("Scan complete", bundle.Health.Summary, WorkstationHealthTone);
+            var snapshot = await _workstationScan.ScanAndPersistAsync(forceRefresh: true, offline: offline);
+            ApplyWorkstationSnapshot(snapshot);
+            ScanState = snapshot.Bundle.Health.OverallStatus == HealthState.Healthy
+                ? OperationState.Completed
+                : OperationState.CompletedWithWarnings;
+
+            var scans = await _store.ListScanHistoryAsync(limit: 8);
+            RecentActivity.Clear();
+            foreach (var s in scans) RecentActivity.Add(s);
+            OnPropertyChanged(nameof(HasRecentActivity));
+
+            _notifications.Notify("Scan complete", snapshot.Bundle.Health.Summary, WorkstationHealthTone);
         }
         catch (Exception ex)
         {
+            ScanState = OperationState.Failed;
             _notifications.Notify("Scan failed", ex.Message, StatusTone.Danger);
+        }
+        finally
+        {
+            IsScanning = false;
         }
     }
 
@@ -212,27 +233,28 @@ public sealed partial class OverviewViewModel : ObservableObject
         OnPropertyChanged(nameof(HasActiveRuns));
     }
 
-    private void UpdateToolMetrics(IReadOnlyList<DetectionResult> tools)
+    private void ApplyWorkstationSnapshot(WorkstationScanSnapshot snapshot)
     {
-        var installed = tools.Count(t => t.Status is DetectionStatus.Installed or DetectionStatus.Conflict);
-        var missing = tools.Count(t => t.Status == DetectionStatus.Missing);
-        var attention = tools.Count(t => t.Status is DetectionStatus.Unhealthy or DetectionStatus.Conflict);
+        var bundle = snapshot.Bundle;
+        var metrics = snapshot.Metrics;
 
-        InstalledToolsValue = installed.ToString();
-        MissingToolsValue = missing.ToString();
-        AttentionRequiredValue = attention.ToString();
+        InstalledToolsValue = metrics.HealthyCount.ToString();
+        MissingToolsValue = metrics.MissingCount.ToString();
+        AttentionRequiredValue = metrics.AttentionCount.ToString();
 
-        if (attention > 0)
+        var timestampLabel = DateTimeOffset.TryParse(bundle.ScannedAt, out var parsed)
+            ? parsed.LocalDateTime.ToString("g")
+            : bundle.ScannedAt;
+        var sourceTag = snapshot.IsRestoredFromHistory || bundle.FromCache ? "Cached" : "Fresh";
+
+        WorkstationHealthValue = bundle.Health.OverallStatus.ToString();
+        WorkstationHealthDetail = $"{bundle.Health.Summary} ({sourceTag} • {timestampLabel})";
+        WorkstationHealthTone = bundle.Health.OverallStatus switch
         {
-            WorkstationHealthValue = "Attention";
-            WorkstationHealthDetail = $"{attention} conflict or unhealthy tool(s) detected";
-            WorkstationHealthTone = StatusTone.Warning;
-        }
-        else if (installed > 0)
-        {
-            WorkstationHealthValue = "Healthy";
-            WorkstationHealthDetail = $"{installed} tools detected cleanly";
-            WorkstationHealthTone = StatusTone.Success;
-        }
+            HealthState.Healthy => StatusTone.Success,
+            HealthState.Degraded => StatusTone.Warning,
+            HealthState.Unhealthy => StatusTone.Danger,
+            _ => StatusTone.Neutral
+        };
     }
 }

@@ -149,3 +149,55 @@ public sealed record ToolReleaseInfo(
 public sealed record VersionFeedSnapshot(
     ToolReleaseInfo DotNet,
     ToolReleaseInfo NodeJs);
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum VersionChannel
+{
+    Stable,
+    Lts,
+    Preview,
+    Deprecated
+}
+
+public sealed record VersionCatalogEntry(
+    string Version,
+    VersionChannel Channel,
+    bool IsSupported,
+    string? ReleaseDate = null,
+    string? Notes = null);
+
+public sealed record VersionCatalogSnapshot(
+    string ToolId,
+    IReadOnlyList<VersionCatalogEntry> AvailableVersions,
+    string? LatestStableVersion,
+    string? LatestLtsVersion,
+    string? LatestPrereleaseVersion,
+    string? RecommendedVersion,
+    string Source,
+    string? RetrievedAt,
+    bool IsStale,
+    string? Error = null);
+
+/// <summary>
+/// Consistent, non-overlapping workstation tool summary metrics.
+/// Conflicting or unhealthy tools are never counted as healthy installations.
+/// </summary>
+public sealed record WorkstationScanMetrics(
+    int TotalTools,
+    int DetectedCount,
+    int HealthyCount,
+    int MissingCount,
+    int ConflictCount,
+    int UnhealthyCount,
+    int UnknownCount)
+{
+    /// <summary>
+    /// Installed tools that require attention (PATH conflicts or unhealthy/broken installations).
+    /// </summary>
+    public int AttentionCount => ConflictCount + UnhealthyCount;
+
+    /// <summary>
+    /// All tools needing action (missing, conflicting, or unhealthy).
+    /// </summary>
+    public int IssueCount => MissingCount + ConflictCount + UnhealthyCount;
+}
