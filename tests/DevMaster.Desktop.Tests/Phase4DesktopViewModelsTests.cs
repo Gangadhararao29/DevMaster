@@ -118,9 +118,13 @@ public sealed class Phase4DesktopViewModelsTests : IDisposable
     public async Task SettingsViewModel_RefreshesToolsAndDiagnostics()
     {
         var settingsVm = _provider.GetRequiredService<SettingsViewModel>();
+        settingsVm.SelectedCategory = "Developer Tools";
         await settingsVm.RefreshCommand.ExecuteAsync(null);
-
         Assert.NotEmpty(settingsVm.LaunchTools);
+        Assert.Null(settingsVm.Diagnostics);
+
+        settingsVm.SelectedCategory = "Support & Diagnostics";
+        await settingsVm.RefreshCommand.ExecuteAsync(null);
         Assert.NotNull(settingsVm.Diagnostics);
 
         settingsVm.SetDarkThemeCommand.Execute(null);

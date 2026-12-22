@@ -53,7 +53,9 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     public ObservableCollection<VulnerabilityFinding> Vulnerabilities { get; } = [];
     public ObservableCollection<DependencyExecutionAction> ExecutionActions { get; } = [];
 
-    public bool CanAnalyze => !IsAnalyzing;
+    public bool CanAnalyze => !IsAnalyzing && !IsExecutingAction;
+    public bool CanExecuteAction => !IsAnalyzing && !IsExecutingAction;
+    public bool IsBusy => IsAnalyzing || IsExecutingAction;
     public bool HasAnalysis => AnalysisReport is not null;
     public bool HasDependencies => DependencyReport is not null;
     public bool HasNoRequirements => HasAnalysis && !IsAnalyzing && RequirementChecks.Count == 0;
@@ -104,7 +106,16 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     partial void OnIsAnalyzingChanged(bool value)
     {
         OnPropertyChanged(nameof(CanAnalyze));
+        OnPropertyChanged(nameof(CanExecuteAction));
+        OnPropertyChanged(nameof(IsBusy));
         OnPropertyChanged(nameof(HasNoRequirements));
+    }
+
+    partial void OnIsExecutingActionChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanAnalyze));
+        OnPropertyChanged(nameof(CanExecuteAction));
+        OnPropertyChanged(nameof(IsBusy));
     }
 
     partial void OnDependencySearchQueryChanged(string value) => ApplyDependencyFilter();
@@ -322,7 +333,7 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
     [RelayCommand]
     public async Task ExecuteDependencyActionAsync(DependencyExecutionAction? action)
     {
-        if (action is null || IsExecutingAction) return;
+        if (action is null || IsExecutingAction || IsAnalyzing) return;
         if (ExecutionPlan is not null &&
             DateTimeOffset.TryParse(ExecutionPlan.ExpiresAt, out var expiresAt) &&
             DateTimeOffset.UtcNow > expiresAt)
@@ -351,23 +362,42 @@ public sealed partial class ProjectDoctorViewModel : ObservableObject
         if (!approved) return;
 
         IsExecutingAction = true;
+        StatusHeadline = $"Executing {action.PackageManager} update for '{action.PackageName}'...";
+        HeadlineTone = StatusTone.Info;
         try
         {
             var result = ExecutionPlan is not null
                 ? await _depExecution.ExecuteActionAsync(ExecutionPlan, action, approved: true)
                 : await _depExecution.ExecuteActionAsync(action, approved: true);
-            _notifications.Notify(
-                result.Status == "succeeded" ? "Package updated" : "Package update failed",
-                result.Logs.LastOrDefault() ?? result.Status,
-                result.Status == "succeeded" ? StatusTone.Success : StatusTone.Danger);
 
             if (result.Status == "succeeded")
             {
+                _notifications.Notify(
+                    "Package updated",
+                    result.Logs.LastOrDefault() ?? "Update succeeded.",
+                    StatusTone.Success);
+                IsExecutingAction = false;
                 await AnalyzeAllAsync();
             }
+            else
+            {
+                StatusHeadline = $"Package update failed for '{action.PackageName}'.";
+                HeadlineTone = StatusTone.Danger;
+                _notifications.Notify(
+                    "Package update failed",
+                    result.Logs.LastOrDefault() ?? result.Status,
+                    StatusTone.Danger);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            StatusHeadline = $"Package update cancelled for '{action.PackageName}'.";
+            HeadlineTone = StatusTone.Warning;
         }
         catch (Exception ex)
         {
+            StatusHeadline = $"Package update failed: {ex.Message}";
+            HeadlineTone = StatusTone.Danger;
             _notifications.Notify("Package update failed", ex.Message, StatusTone.Danger);
         }
         finally

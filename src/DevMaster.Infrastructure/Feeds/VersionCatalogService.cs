@@ -314,10 +314,17 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
         var entries = new List<VersionCatalogEntry>();
         if (doc.RootElement.TryGetProperty("versions", out var versions) && versions.ValueKind == JsonValueKind.Object)
         {
-            var allVers = versions.EnumerateObject().Select(p => p.Name).Reverse().Take(15).ToList();
+            var allVers = versions.EnumerateObject()
+                .Select(p => p.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(v => SemverMatcher.ParseSemver(v))
+                .ThenByDescending(v => v, StringComparer.OrdinalIgnoreCase)
+                .Take(15)
+                .ToList();
+
             foreach (var v in allVers)
             {
-                var isPre = v.Contains('-', StringComparison.Ordinal);
+                var isPre = v.Split('+')[0].Contains('-', StringComparison.Ordinal);
                 var channel = v == lts
                     ? VersionChannel.Lts
                     : isPre
@@ -328,13 +335,17 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
             }
         }
 
+        var latestStable = (latest is not null && !latest.Split('+')[0].Contains('-', StringComparison.Ordinal))
+            ? latest
+            : entries.FirstOrDefault(e => e.Channel is VersionChannel.Stable or VersionChannel.Lts)?.Version;
+
         return new VersionCatalogSnapshot(
             ToolId: toolId,
             AvailableVersions: entries,
-            LatestStableVersion: latest,
+            LatestStableVersion: latestStable,
             LatestLtsVersion: lts,
-            LatestPrereleaseVersion: next,
-            RecommendedVersion: lts ?? latest,
+            LatestPrereleaseVersion: next ?? entries.FirstOrDefault(e => e.Channel == VersionChannel.Preview)?.Version,
+            RecommendedVersion: lts ?? latestStable,
             Source: $"Live (registry.npmjs.org/{packageName})",
             RetrievedAt: DateTimeOffset.UtcNow.ToString("O"),
             IsStale: false);
@@ -369,7 +380,7 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
         var parsedVersions = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var lines = stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        var versionLineRegex = new Regex(@"^[0-9]+(\.[0-9]+)*([\-+][A-Za-z0-9\.-]+)?$", RegexOptions.Compiled);
+        var versionLineRegex = new Regex(@"^[0-9]+(\.[0-9]+)*(?:-[A-Za-z0-9\.-]+)?(?:\+[A-Za-z0-9\.-]+)?$", RegexOptions.Compiled);
 
         foreach (var line in lines)
         {
@@ -392,7 +403,7 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
             .Take(20)
             .Select(v =>
             {
-                var isPre = v.Contains('-', StringComparison.Ordinal);
+                var isPre = v.Split('+')[0].Contains('-', StringComparison.Ordinal);
                 return new VersionCatalogEntry(
                     Version: v,
                     Channel: isPre ? VersionChannel.Preview : VersionChannel.Stable,
@@ -409,7 +420,7 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
             LatestStableVersion: latestStable,
             LatestLtsVersion: null,
             LatestPrereleaseVersion: latestPre,
-            RecommendedVersion: latestStable ?? sorted.FirstOrDefault()?.Version,
+            RecommendedVersion: latestStable,
             Source: $"Live (WinGet: {winGetPackageId})",
             RetrievedAt: DateTimeOffset.UtcNow.ToString("O"),
             IsStale: false);

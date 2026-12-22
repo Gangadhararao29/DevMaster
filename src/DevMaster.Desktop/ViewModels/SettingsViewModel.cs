@@ -47,6 +47,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _logSearchText = string.Empty;
     [ObservableProperty] private string _logLevelFilter = "All";
 
+    private bool _isLoadingLaunchTools;
+    private bool _isLoadingBackups;
+
     public IReadOnlyList<string> Categories { get; } = ["General", "Workspace", "Developer Tools", "Data & Backup", "Support & Diagnostics"];
     public IReadOnlyList<string> LogLevelFilters { get; } = ["All", "Fatal", "Error", "Warning", "Information", "Debug", "Trace"];
     public ObservableCollection<string> FilteredRecentLogLines { get; } = [];
@@ -66,13 +69,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDiagnosticsCategory));
         OnPropertyChanged(nameof(IsLogsCategory));
 
-        if (value == "Developer Tools" && LaunchTools.Count == 0)
+        if (value == "Developer Tools" && LaunchTools.Count == 0 && !_isLoadingLaunchTools)
         {
             _ = LoadLaunchToolsAsync();
         }
-        else if (value == "Data & Backup" && Backups.Count == 0)
+        else if (value == "Data & Backup" && Backups.Count == 0 && !_isLoadingBackups)
         {
-            _ = RefreshBackupsAsync();
+            _ = LoadBackupsOnceAsync();
         }
         else if (value == "Support & Diagnostics" && Diagnostics is null && !IsLoadingDiagnostics)
         {
@@ -153,13 +156,13 @@ public sealed partial class SettingsViewModel : ObservableObject
             BackupRetentionCount = Math.Clamp(settings.BackupRetentionCount, 1, 100);
             WorkspaceRootPath = settings.WorkspaceRootPath ?? string.Empty;
 
-            if (SelectedCategory == "Developer Tools" && LaunchTools.Count == 0)
+            if (SelectedCategory == "Developer Tools" && LaunchTools.Count == 0 && !_isLoadingLaunchTools)
             {
                 await LoadLaunchToolsAsync();
             }
-            else if (SelectedCategory == "Data & Backup" && Backups.Count == 0)
+            else if (SelectedCategory == "Data & Backup" && Backups.Count == 0 && !_isLoadingBackups)
             {
-                await RefreshBackupsAsync();
+                await LoadBackupsOnceAsync();
             }
             else if (SelectedCategory == "Support & Diagnostics" && Diagnostics is null && !IsLoadingDiagnostics)
             {
@@ -174,11 +177,34 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private async Task LoadLaunchToolsAsync()
     {
-        var tools = await _toolDetector.DetectToolsAsync();
-        LaunchTools.Clear();
-        foreach (var t in tools)
+        if (_isLoadingLaunchTools) return;
+        _isLoadingLaunchTools = true;
+        try
         {
-            LaunchTools.Add(t);
+            var tools = await _toolDetector.DetectToolsAsync();
+            LaunchTools.Clear();
+            foreach (var t in tools)
+            {
+                LaunchTools.Add(t);
+            }
+        }
+        finally
+        {
+            _isLoadingLaunchTools = false;
+        }
+    }
+
+    private async Task LoadBackupsOnceAsync()
+    {
+        if (_isLoadingBackups) return;
+        _isLoadingBackups = true;
+        try
+        {
+            await RefreshBackupsAsync();
+        }
+        finally
+        {
+            _isLoadingBackups = false;
         }
     }
 
@@ -194,15 +220,23 @@ public sealed partial class SettingsViewModel : ObservableObject
             BackupRetentionCount = Math.Clamp(settings.BackupRetentionCount, 1, 100);
             WorkspaceRootPath = settings.WorkspaceRootPath ?? string.Empty;
 
-            await LoadLaunchToolsAsync();
-            await RefreshBackupsAsync();
+            switch (SelectedCategory)
+            {
+                case "Developer Tools":
+                    await LoadLaunchToolsAsync();
+                    break;
+                case "Data & Backup":
+                    await RefreshBackupsAsync();
+                    break;
+                case "Support & Diagnostics":
+                    await RefreshDiagnosticsAsync();
+                    break;
+            }
         }
         catch (Exception ex)
         {
             _notifications.Notify("Settings refresh failed", ex.Message, StatusTone.Danger);
         }
-
-        await RefreshDiagnosticsAsync();
     }
 
     [RelayCommand]

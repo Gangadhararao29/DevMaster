@@ -241,6 +241,9 @@ public sealed partial class WorkspacesViewModel : ObservableObject
         {
             await _store.DeleteProjectAsync(project.Id, project.Revision);
             if (_session.SelectedProjectId == project.Id) _session.SelectedProjectId = null;
+            if (SelectedProject?.Id == project.Id) SelectedProject = null;
+            _allProjects.RemoveAll(p => p.Id == project.Id);
+            ApplyFilter();
             _session.NotifyProjectsCatalogChanged();
             _notifications.Notify("Project removed", $"Removed '{project.Name}' from DevMaster.", StatusTone.Success);
         }

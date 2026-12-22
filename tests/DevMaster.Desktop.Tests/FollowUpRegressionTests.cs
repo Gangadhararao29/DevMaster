@@ -73,10 +73,20 @@ public sealed class FollowUpRegressionTests : IDisposable
         Assert.Equal(2, vm.FilteredProjects.Count);
         Assert.False(vm.HasActiveFilter);
 
+        // Delete the currently selected project and verify selection updates cleanly
+        vm.SelectedProject = vm.FilteredProjects.First(p => p.Id == p1.Id);
         await store.DeleteProjectAsync(p1.Id, p1.Revision);
         await vm.LoadProjectsCommand.ExecuteAsync(null);
         Assert.Single(vm.FilteredProjects);
+        Assert.NotEqual(p1.Id, vm.SelectedProject?.Id);
         Assert.Equal(p2.Id, vm.SelectedProject?.Id);
+
+        // Delete remaining project and verify SelectedProject becomes null
+        await store.DeleteProjectAsync(p2.Id, p2.Revision);
+        await vm.LoadProjectsCommand.ExecuteAsync(null);
+        Assert.Empty(vm.FilteredProjects);
+        Assert.Null(vm.SelectedProject);
+        Assert.True(vm.HasNoProjects);
     }
 
     public void Dispose()

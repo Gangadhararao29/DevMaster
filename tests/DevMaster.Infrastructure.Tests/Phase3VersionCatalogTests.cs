@@ -133,6 +133,42 @@ public sealed class Phase3VersionCatalogTests : IDisposable
         Assert.Equal("10.8.2", catalog.LatestLtsVersion);
         Assert.Equal("11.0.0-alpha.1", catalog.LatestPrereleaseVersion);
         Assert.Equal("10.8.2", catalog.RecommendedVersion);
+        Assert.Equal("11.0.0-alpha.1", catalog.AvailableVersions[0].Version);
+    }
+
+    [Fact]
+    public async Task WinGet_HandlesPrereleaseBuildMetadataDuplicatesAndOnlyPrerelease()
+    {
+        const string wingetStdout = """
+            2.47.0
+            2.47.0
+            2.47.1+build.20261222
+            2.48.0-rc.1+sha.abc123
+            """;
+
+        var sut = new VersionCatalogService(
+            _store,
+            new ToolCatalogue(),
+            httpClient: null,
+            processRunner: (_, _, _, _) => Task.FromResult((0, wingetStdout, false, false)));
+
+        var catalog = await sut.GetCatalogAsync("git", forceRefresh: true, offline: false);
+
+        Assert.Equal(3, catalog.AvailableVersions.Count);
+        Assert.Equal("2.47.1+build.20261222", catalog.LatestStableVersion);
+        Assert.Equal("2.48.0-rc.1+sha.abc123", catalog.LatestPrereleaseVersion);
+        Assert.Equal("2.47.1+build.20261222", catalog.RecommendedVersion);
+
+        // When only prereleases exist, RecommendedVersion stays null (never recommends prerelease)
+        var preOnlySut = new VersionCatalogService(
+            _store,
+            new ToolCatalogue(),
+            httpClient: null,
+            processRunner: (_, _, _, _) => Task.FromResult((0, "3.0.0-alpha.1\n", false, false)));
+        var preOnly = await preOnlySut.GetCatalogAsync("docker", forceRefresh: true, offline: false);
+        Assert.Null(preOnly.LatestStableVersion);
+        Assert.Null(preOnly.RecommendedVersion);
+        Assert.Equal("3.0.0-alpha.1", preOnly.LatestPrereleaseVersion);
     }
 
     public void Dispose()
