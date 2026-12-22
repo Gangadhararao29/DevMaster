@@ -10,7 +10,7 @@
                   SizeChanged="OnRootSizeChanged">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:PageHeader Title="System Doctor"
-                                 Description="Inspect workstation SDKs, runtimes, IDEs, CLI tools, PATH diagnostics, and official release feeds.">
+                                 Description="Workstation SDKs, runtimes, IDEs, CLI tools, PATH diagnostics, and official release feeds.">
                 <controls:PageHeader.ActionsContent>
                     <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <controls:StatusBadge Text="{Binding ScanStatusBadgeText}"
@@ -25,35 +25,317 @@
                 </controls:PageHeader.ActionsContent>
             </controls:PageHeader>
 
-            <!-- Summary Metric Cards -->
-            <UniformGrid x:Name="MetricsGrid" Columns="4" Margin="0,0,-8,12">
-                <controls:MetricCard Label="Overall Health"
-                                     Value="{Binding OverallHealthText}"
-                                     Detail="{Binding LastScannedText}"
-                                     Tone="{Binding OverallHealthTone}"
-                                     Margin="0,0,8,8" />
-                <controls:MetricCard Label="Healthy Tools"
-                                     Value="{Binding InstalledCount}"
-                                     Detail="Cleanly installed (no conflicts)"
-                                     Tone="Success"
-                                     Margin="0,0,8,8" />
-                <controls:MetricCard Label="Attention Needed"
-                                     Value="{Binding IssueCount}"
-                                     Detail="Missing / Conflict / Unhealthy"
-                                     Tone="Warning"
-                                     Margin="0,0,8,8" />
-                <controls:MetricCard Label="Release Feeds"
-                                     Value="{Binding DotNetFeedText}"
-                                     Detail="{Binding NodeFeedText, StringFormat='Node LTS: {0}'}"
-                                     Tone="Info"
-                                     Margin="0,0,8,8" />
-            </UniformGrid>
+            <!-- Compact Health Summary Strip -->
+            <Border Style="{StaticResource SurfaceCardStyle}" Margin="{StaticResource SectionMarginBottom}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Margin="0,2,24,2" VerticalAlignment="Center">
+                            <TextBlock Text="Health:" Style="{StaticResource MetadataTextStyle}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <controls:StatusBadge Text="{Binding OverallHealthText}" Tone="{Binding OverallHealthTone}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,24,2" VerticalAlignment="Center">
+                            <TextBlock Text="Healthy Tools:" Style="{StaticResource MetadataTextStyle}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding InstalledCount}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,24,2" VerticalAlignment="Center">
+                            <TextBlock Text="Attention Needed:" Style="{StaticResource MetadataTextStyle}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding IssueCount}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,16,2" VerticalAlignment="Center">
+                            <TextBlock Text="Feeds:" Style="{StaticResource MetadataTextStyle}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Style="{StaticResource MonospaceTextStyle}" VerticalAlignment="Center">
+                                <Run Text="{Binding DotNetFeedText, Mode=OneWay}" />
+                                <Run Text="  •  Node LTS: " />
+                                <Run Text="{Binding NodeFeedText, Mode=OneWay}" />
+                            </TextBlock>
+                        </StackPanel>
+                    </WrapPanel>
+
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding LastScannedText}"
+                               Style="{StaticResource MetadataTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="12,0,0,0" />
+                </Grid>
+            </Border>
+
+            <!-- Tool Inventory DataGrid -->
+            <Border Style="{StaticResource SurfaceCardStyle}" Margin="{StaticResource SectionMarginBottom}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,12">
+                        <ComboBox DockPanel.Dock="Right"
+                                  Style="{StaticResource CompactComboBoxStyle}"
+                                  Width="140"
+                                  ItemsSource="{Binding StatusFilters}"
+                                  SelectedItem="{Binding SelectedStatusFilter, Mode=TwoWay}"
+                                  Margin="8,0,0,0"
+                                  ToolTip="Filter by tool status" />
+                        <ComboBox DockPanel.Dock="Right"
+                                  Style="{StaticResource CompactComboBoxStyle}"
+                                  Width="150"
+                                  ItemsSource="{Binding Categories}"
+                                  SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                                  Margin="10,0,0,0"
+                                  ToolTip="Filter by tool category" />
+                        <controls:SearchBox Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Placeholder="Filter detected tools by name, ID, or path..." />
+                    </DockPanel>
+
+                    <DataGrid x:Name="ToolsDataGrid"
+                              Style="{StaticResource DevMasterDataGridStyle}"
+                              ItemsSource="{Binding FilteredTools}"
+                              SelectedItem="{Binding SelectedTool, Mode=TwoWay}"
+                              MaxHeight="380"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Tool" Binding="{Binding DisplayName}" Width="165" FontWeight="SemiBold" />
+                            <DataGridTextColumn Header="Installed" Binding="{Binding ActiveVersionDisplay}" Width="115">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MonospaceTextStyle}">
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Latest / Feed" Binding="{Binding FeedHint}" Width="130">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MetadataTextStyle}">
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTemplateColumn Header="Status" Width="110">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <controls:StatusBadge Text="{Binding StatusText}" Tone="{Binding Tone}" HorizontalAlignment="Left" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn x:Name="SourceColumn" Header="Source" Binding="{Binding SourceDisplay}" Width="105">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MetadataTextStyle}">
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn x:Name="LocationColumn" Header="Location" Binding="{Binding PathDisplay}" Width="*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MonospaceTextStyle}">
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                        <Setter Property="ToolTip" Value="{Binding PathDisplay}" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTemplateColumn Header="Actions" Width="188" MinWidth="180">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Details"
+                                                    Style="{StaticResource SubtleButtonStyle}"
+                                                    MinHeight="26"
+                                                    Padding="8,2"
+                                                    Margin="0,0,6,0"
+                                                    Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="Install / Fix"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    MinHeight="26"
+                                                    Padding="10,2"
+                                                    Command="{Binding DataContext.OpenInSetupAssistantCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- Contextual Tool Details & Safe Diagnostic Commands Panel -->
+            <Border Style="{StaticResource SurfaceCardStyle}"
+                    Margin="{StaticResource SectionMarginBottom}"
+                    Visibility="{Binding HasSelectedTool, Converter={StaticResource BoolVisibilityConverter}}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,12">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <controls:StatusBadge Text="{Binding SelectedTool.StatusText}" Tone="{Binding SelectedTool.Tone}" Margin="0,0,8,0" />
+                            <Button Content="Open Setup Assistant"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    MinHeight="28"
+                                    Command="{Binding OpenInSetupAssistantCommand}"
+                                    CommandParameter="{Binding SelectedTool}" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="{Binding SelectedTool.DisplayName, StringFormat='Tool Details: {0}'}" Style="{StaticResource CardTitleTextStyle}" />
+                            <TextBlock Text="{Binding SelectedTool.PathDisplay}" Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedTool.PathDisplay}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Installed Versions & PATH Resolution -->
+                        <Border Grid.Column="0"
+                                Background="{DynamicResource SurfaceSecondaryBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource ControlCornerRadius}"
+                                Padding="12">
+                            <StackPanel>
+                                <TextBlock Text="Detected Versions &amp; Environment" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,6" TextWrapping="Wrap">
+                                    <Run Text="Active: " />
+                                    <Run Text="{Binding SelectedTool.ActiveVersionDisplay, Mode=OneWay}" FontWeight="SemiBold" />
+                                    <Run Text="  •  Source: " />
+                                    <Run Text="{Binding SelectedTool.SourceDisplay, Mode=OneWay}" />
+                                    <Run Text="  •  Arch: " />
+                                    <Run Text="{Binding SelectedTool.Detection.Architecture, FallbackValue='Unknown', Mode=OneWay}" />
+                                </TextBlock>
+                                <ItemsControl ItemsSource="{Binding SelectedToolVersions}" Margin="0,4,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,0,0,4">
+                                                <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding Kind}" Tone="Info" Margin="8,0,0,0" />
+                                                <TextBlock Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" VerticalAlignment="Center">
+                                                    <Run Text="{Binding Version, Mode=OneWay}" FontWeight="SemiBold" />
+                                                    <Run Text=" — " />
+                                                    <Run Text="{Binding Path, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <StackPanel Margin="0,8,0,0" Visibility="{Binding SelectedToolShadowedPaths.Count, Converter={StaticResource CountVisibilityConverter}}">
+                                    <TextBlock Text="Shadowed PATH locations:" Style="{StaticResource MetadataTextStyle}" FontWeight="SemiBold" Margin="0,0,0,2" />
+                                    <ItemsControl ItemsSource="{Binding SelectedToolShadowedPaths}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Version Catalog -->
+                        <Border Grid.Column="2"
+                                Background="{DynamicResource SurfaceSecondaryBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource ControlCornerRadius}"
+                                Padding="12">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <controls:StatusBadge DockPanel.Dock="Right"
+                                                          Text="{Binding SelectedToolCatalog.Source, FallbackValue='Not queried'}"
+                                                          Tone="Info" />
+                                    <TextBlock Text="Available Releases" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,6" TextWrapping="Wrap">
+                                    <Run Text="Latest Stable: " />
+                                    <Run Text="{Binding SelectedToolCatalog.LatestStableVersion, FallbackValue='-', Mode=OneWay}" FontWeight="SemiBold" />
+                                    <Run Text="  •  LTS: " />
+                                    <Run Text="{Binding SelectedToolCatalog.LatestLtsVersion, FallbackValue='-', Mode=OneWay}" FontWeight="SemiBold" />
+                                    <Run Text="  •  Recommended: " />
+                                    <Run Text="{Binding SelectedToolCatalog.RecommendedVersion, FallbackValue='-', Mode=OneWay}" FontWeight="SemiBold" />
+                                </TextBlock>
+                                <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{Binding SelectedToolCatalog.AvailableVersions}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,0,0,3">
+                                                    <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding Channel}" Tone="Neutral" Margin="8,0,0,0" />
+                                                    <TextBlock Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                                                        <Run Text="{Binding Version, Mode=OneWay}" FontWeight="SemiBold" />
+                                                        <Run Text="  " />
+                                                        <Run Text="{Binding Notes, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Safe Diagnostic Commands & Terminal Output -->
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <controls:StatusBadge Text="{Binding DiagnosticStatusText}" Tone="{Binding DiagnosticStatusTone}" Margin="0,0,8,0" />
+                                <Button Content="Cancel"
+                                        Style="{StaticResource DestructiveButtonStyle}"
+                                        MinHeight="26"
+                                        Padding="8,2"
+                                        Margin="0,0,6,0"
+                                        IsEnabled="{Binding IsRunningDiagnostic}"
+                                        Command="{Binding CancelDiagnosticCommandCommand}" />
+                                <Button Content="Copy Output"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        MinHeight="26"
+                                        Padding="8,2"
+                                        Command="{Binding CopyDiagnosticOutputCommand}" />
+                            </StackPanel>
+                            <TextBlock Text="Safe Diagnostic Commands" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
+
+                        <ItemsControl ItemsSource="{Binding SelectedToolCommands}" Margin="0,0,0,8">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding DisplayName}"
+                                            ToolTip="{Binding Description}"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            MinHeight="26"
+                                            Padding="10,4"
+                                            Margin="0,0,8,6"
+                                            Command="{Binding DataContext.RunDiagnosticCommandCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Border Background="{DynamicResource TerminalBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource ControlCornerRadius}"
+                                Padding="10">
+                            <TextBox Text="{Binding DiagnosticOutputText, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Foreground="{DynamicResource TerminalForegroundBrush}"
+                                     FontFamily="{StaticResource MonoFontFamily}"
+                                     FontSize="12"
+                                     TextWrapping="NoWrap"
+                                     HorizontalScrollBarVisibility="Auto"
+                                     VerticalScrollBarVisibility="Auto"
+                                     MaxHeight="220" />
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
 
             <!-- Health Checks & Path Diagnostics -->
-            <Grid x:Name="DiagnosticsSplitGrid" Margin="0,0,0,12">
+            <Grid x:Name="DiagnosticsSplitGrid">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="HealthCol" Width="*" />
-                    <ColumnDefinition x:Name="SplitSpacerCol" Width="12" />
+                    <ColumnDefinition x:Name="SplitSpacerCol" Width="16" />
                     <ColumnDefinition x:Name="PathCol" Width="*" />
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
@@ -64,17 +346,13 @@
 
                 <Border x:Name="HealthCard" Grid.Column="0" Grid.Row="0" Style="{StaticResource SurfaceCardStyle}">
                     <StackPanel>
-                        <DockPanel Margin="0,0,0,8">
-                            <TextBlock DockPanel.Dock="Right"
-                                       Text="{Binding LastScannedText}"
-                                       Style="{StaticResource MetadataTextStyle}"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Text="Environment Health Checks" Style="{StaticResource SectionHeadingTextStyle}" />
-                        </DockPanel>
+                        <TextBlock Text="Environment Health Checks" Style="{StaticResource CardTitleTextStyle}" Margin="0,0,0,10" />
                         <ItemsControl ItemsSource="{Binding HealthChecks}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,8">
+                                    <Border BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="0,0,0,1"
+                                            Padding="0,6">
                                         <Expander IsExpanded="False" Background="Transparent" BorderThickness="0" Padding="0">
                                             <Expander.Header>
                                                 <Grid Margin="0,2">
@@ -108,7 +386,7 @@
                                                 </Grid>
                                             </Expander.Header>
 
-                                            <StackPanel Margin="0,8,0,0">
+                                            <StackPanel Margin="0,8,0,4">
                                                 <TextBlock Text="{Binding Details}"
                                                            Style="{StaticResource MonospaceTextStyle}"
                                                            TextWrapping="Wrap"
@@ -118,7 +396,7 @@
                                                 <ItemsControl ItemsSource="{Binding DiagnosticDetails}">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
-                                                            <Border Background="{DynamicResource SurfaceBrush}"
+                                                            <Border Background="{DynamicResource SurfaceSecondaryBrush}"
                                                                     BorderBrush="{DynamicResource BorderSubtleBrush}"
                                                                     BorderThickness="1"
                                                                     CornerRadius="4"
@@ -153,8 +431,8 @@
                                                                                 Visibility="{Binding ToolId, Converter={StaticResource StringVisibilityConverter}}">
                                                                         <Button Content="Open Setup Assistant"
                                                                                 Style="{StaticResource SecondaryButtonStyle}"
-                                                                                MinHeight="24"
-                                                                                Padding="8,2"
+                                                                                MinHeight="26"
+                                                                                Padding="10,2"
                                                                                 Command="{Binding DataContext.OpenSetupForToolIdCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                                 CommandParameter="{Binding ToolId}" />
                                                                     </StackPanel>
@@ -174,18 +452,20 @@
 
                 <Border x:Name="PathCard" Grid.Column="2" Grid.Row="0" Style="{StaticResource SurfaceCardStyle}">
                     <StackPanel>
-                        <TextBlock Text="PATH &amp; Registry Diagnostics" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,8" />
+                        <TextBlock Text="PATH &amp; Registry Diagnostics" Style="{StaticResource CardTitleTextStyle}" Margin="0,0,0,10" />
                         <TextBlock Text="No PATH or registry issues detected."
                                    Style="{StaticResource MetadataTextStyle}"
                                    Visibility="{Binding PathFindings.Count, Converter={StaticResource CountVisibilityConverter}, ConverterParameter=Invert}" />
                         <ItemsControl ItemsSource="{Binding PathFindings}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,6">
+                                    <Border BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="0,0,0,1"
+                                            Padding="0,8">
                                         <StackPanel>
-                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                                                <controls:StatusBadge Text="{Binding Severity}" Tone="Warning" Margin="0,0,6,0" />
-                                                <TextBlock Text="{Binding Code}" Style="{StaticResource MonospaceTextStyle}" FontWeight="SemiBold" />
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <controls:StatusBadge Text="{Binding Severity}" Tone="Warning" Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding Code}" Style="{StaticResource MonospaceTextStyle}" FontWeight="SemiBold" VerticalAlignment="Center" />
                                             </StackPanel>
                                             <TextBlock Text="{Binding Message}" Style="{StaticResource MetadataTextStyle}" TextWrapping="Wrap" />
                                         </StackPanel>
@@ -196,236 +476,6 @@
                     </StackPanel>
                 </Border>
             </Grid>
-
-            <!-- Tool Inventory Filter & List -->
-            <Border Style="{StaticResource SurfaceCardStyle}" Margin="0,0,0,12">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,10">
-                        <ComboBox DockPanel.Dock="Right"
-                                  Width="140"
-                                  ItemsSource="{Binding StatusFilters}"
-                                  SelectedItem="{Binding SelectedStatusFilter, Mode=TwoWay}"
-                                  Margin="8,0,0,0"
-                                  ToolTip="Filter by tool status" />
-                        <ComboBox DockPanel.Dock="Right"
-                                  Width="150"
-                                  ItemsSource="{Binding Categories}"
-                                  SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
-                                  Margin="10,0,0,0"
-                                  ToolTip="Filter by tool category" />
-                        <controls:SearchBox Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                            Placeholder="Filter detected tools by name, ID, or path..." />
-                    </DockPanel>
-
-                    <ItemsControl ItemsSource="{Binding FilteredTools}" Margin="0,0,-10,0">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <UniformGrid Columns="2" VerticalAlignment="Top" Loaded="OnToolsGridLoaded" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,10,10">
-                                    <StackPanel>
-                                        <DockPanel Margin="0,0,0,4">
-                                            <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding StatusText}" Tone="{Binding Tone}" />
-                                            <TextBlock Text="{Binding DisplayName}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
-                                        </DockPanel>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                            <TextBlock Text="{Binding ActiveVersionDisplay}" Style="{StaticResource MonospaceTextStyle}" FontWeight="SemiBold" Margin="0,0,8,0" />
-                                            <TextBlock Text="{Binding FeedHint}" Style="{StaticResource MetadataTextStyle}" Visibility="{Binding FeedHint, Converter={StaticResource StringVisibilityConverter}}" />
-                                        </StackPanel>
-                                        <TextBlock Text="{Binding PathDisplay}" Style="{StaticResource MetadataTextStyle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding PathDisplay}" Margin="0,0,0,6" />
-                                        <DockPanel>
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                <Button Content="Details"
-                                                        Style="{StaticResource SecondaryButtonStyle}"
-                                                        MinHeight="24"
-                                                        Padding="8,2"
-                                                        Margin="0,0,6,0"
-                                                        Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                        CommandParameter="{Binding}" />
-                                                <Button Content="Install / Fix"
-                                                        Style="{StaticResource SecondaryButtonStyle}"
-                                                        MinHeight="24"
-                                                        Padding="8,2"
-                                                        Command="{Binding DataContext.OpenInSetupAssistantCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                        CommandParameter="{Binding}" />
-                                            </StackPanel>
-                                            <TextBlock Text="{Binding SourceDisplay}" Style="{StaticResource MetadataTextStyle}" VerticalAlignment="Center" />
-                                        </DockPanel>
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
-
-            <!-- Reusable Tool Details & Diagnostic Commands Panel -->
-            <Border Style="{StaticResource SurfaceCardStyle}"
-                    Visibility="{Binding HasSelectedTool, Converter={StaticResource BoolVisibilityConverter}}">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,10">
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <controls:StatusBadge Text="{Binding SelectedTool.StatusText}" Tone="{Binding SelectedTool.Tone}" Margin="0,0,8,0" />
-                            <Button Content="Open Setup Assistant"
-                                    Style="{StaticResource SecondaryButtonStyle}"
-                                    MinHeight="26"
-                                    Command="{Binding OpenInSetupAssistantCommand}"
-                                    CommandParameter="{Binding SelectedTool}" />
-                        </StackPanel>
-                        <StackPanel>
-                            <TextBlock Text="{Binding SelectedTool.DisplayName, StringFormat='Tool Details: {0}'}" Style="{StaticResource SectionHeadingTextStyle}" />
-                            <TextBlock Text="{Binding SelectedTool.PathDisplay}" Style="{StaticResource MonospaceTextStyle}" />
-                        </StackPanel>
-                    </DockPanel>
-
-                    <Grid Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="12" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <!-- Installed Versions & PATH Resolution -->
-                        <Border Grid.Column="0" Style="{StaticResource CompactCardStyle}">
-                            <StackPanel>
-                                <TextBlock Text="Detected Versions &amp; Environment" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
-                                <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,4">
-                                    <Run Text="Active: " />
-                                    <Run Text="{Binding SelectedTool.ActiveVersionDisplay, Mode=OneWay}" FontWeight="SemiBold" />
-                                    <Run Text="  •  Source: " />
-                                    <Run Text="{Binding SelectedTool.SourceDisplay, Mode=OneWay}" />
-                                    <Run Text="  •  Arch: " />
-                                    <Run Text="{Binding SelectedTool.Detection.Architecture, FallbackValue='Unknown', Mode=OneWay}" />
-                                </TextBlock>
-                                <ItemsControl ItemsSource="{Binding SelectedToolVersions}" Margin="0,4,0,0">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <DockPanel Margin="0,0,0,3">
-                                                <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding Kind}" Tone="Info" />
-                                                <TextBlock Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}">
-                                                    <Run Text="{Binding Version, Mode=OneWay}" FontWeight="SemiBold" />
-                                                    <Run Text=" — " />
-                                                    <Run Text="{Binding Path, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </DockPanel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <StackPanel Margin="0,6,0,0" Visibility="{Binding SelectedToolShadowedPaths.Count, Converter={StaticResource CountVisibilityConverter}}">
-                                    <TextBlock Text="Shadowed PATH locations:" Style="{StaticResource MetadataTextStyle}" FontWeight="SemiBold" />
-                                    <ItemsControl ItemsSource="{Binding SelectedToolShadowedPaths}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding}" Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" />
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Version Catalog -->
-                        <Border Grid.Column="2" Style="{StaticResource CompactCardStyle}">
-                            <StackPanel>
-                                <DockPanel Margin="0,0,0,6">
-                                    <controls:StatusBadge DockPanel.Dock="Right"
-                                                          Text="{Binding SelectedToolCatalog.Source, FallbackValue='Not queried'}"
-                                                          Tone="Info" />
-                                    <TextBlock Text="Available Releases" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
-                                </DockPanel>
-                                <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,6">
-                                    <Run Text="Latest Stable: " />
-                                    <Run Text="{Binding SelectedToolCatalog.LatestStableVersion, FallbackValue='-', Mode=OneWay}" FontWeight="SemiBold" />
-                                    <Run Text="   •   LTS: " />
-                                    <Run Text="{Binding SelectedToolCatalog.LatestLtsVersion, FallbackValue='-', Mode=OneWay}" FontWeight="SemiBold" />
-                                    <Run Text="   •   Recommended: " />
-                                    <Run Text="{Binding SelectedToolCatalog.RecommendedVersion, FallbackValue='-', Mode=OneWay}" FontWeight="SemiBold" />
-                                </TextBlock>
-                                <ItemsControl ItemsSource="{Binding SelectedToolCatalog.AvailableVersions}" MaxHeight="140">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <DockPanel Margin="0,0,0,2">
-                                                <controls:StatusBadge DockPanel.Dock="Right" Text="{Binding Channel}" Tone="Neutral" />
-                                                <TextBlock Style="{StaticResource MonospaceTextStyle}">
-                                                    <Run Text="{Binding Version, Mode=OneWay}" FontWeight="SemiBold" />
-                                                    <Run Text="  " />
-                                                    <Run Text="{Binding Notes, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </DockPanel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-
-                    <!-- Safe Diagnostic Commands & Terminal Output -->
-                    <Border Style="{StaticResource CompactCardStyle}">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,8">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                    <controls:StatusBadge Text="{Binding DiagnosticStatusText}" Tone="{Binding DiagnosticStatusTone}" Margin="0,0,8,0" />
-                                    <Button Content="Cancel"
-                                            Style="{StaticResource DestructiveButtonStyle}"
-                                            MinHeight="24"
-                                            Padding="8,2"
-                                            Margin="0,0,6,0"
-                                            IsEnabled="{Binding IsRunningDiagnostic}"
-                                            Command="{Binding CancelDiagnosticCommandCommand}" />
-                                    <Button Content="Copy Output"
-                                            Style="{StaticResource SecondaryButtonStyle}"
-                                            MinHeight="24"
-                                            Padding="8,2"
-                                            Command="{Binding CopyDiagnosticOutputCommand}" />
-                                </StackPanel>
-                                <TextBlock Text="Safe Diagnostic Commands" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            </DockPanel>
-
-                            <ItemsControl ItemsSource="{Binding SelectedToolCommands}" Margin="0,0,0,8">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel Orientation="Horizontal" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,8,6">
-                                            <Button Content="{Binding DisplayName}"
-                                                    ToolTip="{Binding Description}"
-                                                    Style="{StaticResource SecondaryButtonStyle}"
-                                                    MinHeight="26"
-                                                    Padding="10,4"
-                                                    Command="{Binding DataContext.RunDiagnosticCommandCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <Border Background="{DynamicResource TerminalBackgroundBrush}"
-                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="4"
-                                    Padding="10">
-                                <TextBox Text="{Binding DiagnosticOutputText, Mode=OneWay}"
-                                         IsReadOnly="True"
-                                         Background="Transparent"
-                                         BorderThickness="0"
-                                         Foreground="{DynamicResource TextPrimaryBrush}"
-                                         FontFamily="{StaticResource MonoFontFamily}"
-                                         FontSize="12"
-                                         TextWrapping="NoWrap"
-                                         HorizontalScrollBarVisibility="Auto"
-                                         VerticalScrollBarVisibility="Auto"
-                                         MaxHeight="220" />
-                            </Border>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

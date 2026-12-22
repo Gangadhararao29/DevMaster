@@ -4,9 +4,9 @@
              x:Name="Root">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="{Binding LeftWidth, ElementName=Root}" MinWidth="240" />
-            <ColumnDefinition Width="8" />
-            <ColumnDefinition Width="{Binding RightWidth, ElementName=Root}" MinWidth="280" />
+            <ColumnDefinition Width="{Binding LeftWidth, ElementName=Root}" MinWidth="220" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="{Binding RightWidth, ElementName=Root}" MinWidth="260" />
         </Grid.ColumnDefinitions>
 
         <ContentPresenter Grid.Column="0" Content="{Binding LeftContent, ElementName=Root}" />

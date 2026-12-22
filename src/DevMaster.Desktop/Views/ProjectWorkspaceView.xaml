@@ -13,26 +13,45 @@
                              Title="{Binding Project.Name, FallbackValue='Project Workspace'}"
                              Description="{Binding Project.Description, FallbackValue='Inspect repositories, README docs, launch tools, and environment resources.'}">
             <controls:PageHeader.ActionsContent>
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Scan"
-                            Style="{StaticResource SecondaryButtonStyle}"
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource IconButtonStyle}"
                             Command="{Binding ScanProjectCommand}"
-                            Margin="0,0,6,0" />
-                    <Button Content="Open Root"
-                            Style="{StaticResource SecondaryButtonStyle}"
+                            ToolTip="Rescan project repositories and targets"
+                            AutomationProperties.Name="Rescan project"
+                            Margin="0,0,4,0">
+                        <ui:SymbolIcon Symbol="ArrowSync20" FontSize="16" />
+                    </Button>
+                    <Button Style="{StaticResource IconButtonStyle}"
                             Command="{Binding OpenRootFolderCommand}"
-                            Margin="0,0,6,0" />
-                    <Button Content="Edit Project"
-                            Style="{StaticResource SecondaryButtonStyle}"
+                            ToolTip="Open project root folder"
+                            AutomationProperties.Name="Open project root folder"
+                            Margin="0,0,4,0">
+                        <ui:SymbolIcon Symbol="Folder20" FontSize="16" />
+                    </Button>
+                    <Button Style="{StaticResource IconButtonStyle}"
                             Command="{Binding OpenProjectEditorCommand}"
-                            Margin="0,0,6,0" />
-                    <Button Content="All Workspaces"
-                            Style="{StaticResource SecondaryButtonStyle}"
+                            ToolTip="Edit project configuration"
+                            AutomationProperties.Name="Edit project"
+                            Margin="0,0,8,0">
+                        <ui:SymbolIcon Symbol="Edit20" FontSize="16" />
+                    </Button>
+                    <Button Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding BackToWorkspacesCommand}"
-                            Margin="0,0,6,0" />
-                    <Button Content="Project Doctor"
-                            Style="{StaticResource PrimaryButtonStyle}"
-                            Command="{Binding OpenProjectDoctorCommand}" />
+                            ToolTip="Return to Workspaces"
+                            Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="ArrowLeft20" FontSize="14" Margin="0,0,6,0" />
+                            <TextBlock Text="Workspaces" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource PrimaryButtonStyle}"
+                            Command="{Binding OpenProjectDoctorCommand}"
+                            ToolTip="Run Project Doctor dependency &amp; runtime audit">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="DocumentSearch20" FontSize="15" Margin="0,0,6,0" />
+                            <TextBlock Text="Project Doctor" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </controls:PageHeader.ActionsContent>
         </controls:PageHeader>
@@ -120,49 +139,53 @@
                                                     <TextBlock Text="{Binding Name}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
                                                 </DockPanel>
                                                 <TextBlock Text="{Binding LocalPath}" Style="{StaticResource MonospaceTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
-                                                <WrapPanel>
-                                                    <Button Content="Open IDE"
-                                                            Style="{StaticResource PrimaryButtonStyle}"
-                                                            MinHeight="24"
-                                                            Padding="8,3"
-                                                            FontSize="11.5"
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource PrimaryButtonStyle}"
+                                                            MinHeight="28"
+                                                            Padding="10,4"
+                                                            FontSize="12"
+                                                            ToolTip="Open repository in default IDE"
                                                             Command="{Binding DataContext.OpenRepoInIdeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                             CommandParameter="{Binding}"
-                                                            Margin="0,0,4,4" />
-                                                    <Button Content="Choose..."
-                                                            Style="{StaticResource SecondaryButtonStyle}"
-                                                            MinHeight="24"
-                                                            Padding="8,3"
-                                                            FontSize="11.5"
+                                                            Margin="0,0,6,0">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <ui:SymbolIcon Symbol="Code20" FontSize="14" Margin="0,0,5,0" />
+                                                            <TextBlock Text="Open IDE" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <Button Style="{StaticResource IconButtonStyle}"
+                                                            ToolTip="Choose IDE..."
+                                                            AutomationProperties.Name="Choose IDE"
                                                             Command="{Binding DataContext.ChooseIdeAndOpenCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                             CommandParameter="{Binding}"
-                                                            Margin="0,0,4,4" />
-                                                    <Button Content="Terminal"
-                                                            Style="{StaticResource SecondaryButtonStyle}"
-                                                            MinHeight="24"
-                                                            Padding="8,3"
-                                                            FontSize="11.5"
+                                                            Margin="0,0,2,0">
+                                                        <ui:SymbolIcon Symbol="Apps20" FontSize="15" />
+                                                    </Button>
+                                                    <Button Style="{StaticResource IconButtonStyle}"
+                                                            ToolTip="Open Terminal"
+                                                            AutomationProperties.Name="Open Terminal"
                                                             Command="{Binding DataContext.OpenRepoTerminalCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                             CommandParameter="{Binding}"
-                                                            Margin="0,0,4,4" />
-                                                    <Button Content="Folder"
-                                                            Style="{StaticResource SecondaryButtonStyle}"
-                                                            MinHeight="24"
-                                                            Padding="8,3"
-                                                            FontSize="11.5"
+                                                            Margin="0,0,2,0">
+                                                        <ui:SymbolIcon Symbol="WindowConsole20" FontSize="15" />
+                                                    </Button>
+                                                    <Button Style="{StaticResource IconButtonStyle}"
+                                                            ToolTip="Open Folder in Explorer"
+                                                            AutomationProperties.Name="Open Folder"
                                                             Command="{Binding DataContext.OpenRepoFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                             CommandParameter="{Binding}"
-                                                            Margin="0,0,4,4" />
-                                                    <Button Content="GitHub"
-                                                            Style="{StaticResource SecondaryButtonStyle}"
-                                                            MinHeight="24"
-                                                            Padding="8,3"
-                                                            FontSize="11.5"
+                                                            Margin="0,0,2,0">
+                                                        <ui:SymbolIcon Symbol="FolderOpen20" FontSize="15" />
+                                                    </Button>
+                                                    <Button Style="{StaticResource IconButtonStyle}"
+                                                            ToolTip="Open on GitHub"
+                                                            AutomationProperties.Name="Open on GitHub"
                                                             Visibility="{Binding GitHubUrl, Converter={StaticResource StringVisibilityConverter}}"
                                                             Command="{Binding DataContext.OpenRepoGitHubCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}"
-                                                            Margin="0,0,4,4" />
-                                                </WrapPanel>
+                                                            CommandParameter="{Binding}">
+                                                        <ui:SymbolIcon Symbol="Globe20" FontSize="15" />
+                                                    </Button>
+                                                </StackPanel>
 
                                                 <!-- Configured Repository Commands -->
                                                 <ItemsControl ItemsSource="{Binding Commands}" Margin="0,4,0,0">
@@ -200,17 +223,23 @@
                                                 <TextBlock Text="{Binding DisplayTitle}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,0,4" />
                                                 <DockPanel>
                                                     <Button DockPanel.Dock="Right"
-                                                            Content="Run"
                                                             Style="{StaticResource PrimaryButtonStyle}"
-                                                            MinHeight="24"
-                                                            Padding="10,2"
-                                                            FontSize="11.5"
+                                                            MinHeight="30"
+                                                            Padding="12,4"
+                                                            FontSize="12"
+                                                            ToolTip="Run selected target"
                                                             Command="{Binding DataContext.RunDiscoveredTargetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                    <ComboBox ItemsSource="{Binding Scripts}"
+                                                            CommandParameter="{Binding}">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <ui:SymbolIcon Symbol="Play20" FontSize="13" Margin="0,0,5,0" />
+                                                            <TextBlock Text="Run" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <ComboBox Style="{StaticResource CompactComboBoxStyle}"
+                                                              ItemsSource="{Binding Scripts}"
                                                               SelectedItem="{Binding SelectedScript, Mode=TwoWay}"
                                                               Visibility="{Binding Scripts.Count, Converter={StaticResource CountVisibilityConverter}}"
-                                                              Margin="0,0,6,0" />
+                                                              Margin="0,0,8,0" />
                                                 </DockPanel>
                                             </StackPanel>
                                         </Border>
@@ -311,13 +340,29 @@
 
                         <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="14,10">
                             <DockPanel>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                    <Button Content="Preview" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2"
-                                            Command="{Binding SetReadmeModeCommand}" CommandParameter="Preview" Margin="0,0,4,0" />
-                                    <Button Content="Source" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2"
-                                            Command="{Binding SetReadmeModeCommand}" CommandParameter="Source" Margin="0,0,4,0" />
-                                    <Button Content="Refresh" Style="{StaticResource SecondaryButtonStyle}" MinHeight="26" Padding="8,2"
-                                            Command="{Binding LoadRepositoryReadmeCommand}" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" MinHeight="28" Padding="10,2"
+                                            ToolTip="Rendered Markdown preview"
+                                            Command="{Binding SetReadmeModeCommand}" CommandParameter="Preview" Margin="0,0,4,0">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ui:SymbolIcon Symbol="Eye20" FontSize="14" Margin="0,0,5,0" />
+                                            <TextBlock Text="Preview" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" MinHeight="28" Padding="10,2"
+                                            ToolTip="Raw Markdown source"
+                                            Command="{Binding SetReadmeModeCommand}" CommandParameter="Source" Margin="0,0,4,0">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ui:SymbolIcon Symbol="Code20" FontSize="14" Margin="0,0,5,0" />
+                                            <TextBlock Text="Source" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource IconButtonStyle}"
+                                            ToolTip="Refresh README"
+                                            AutomationProperties.Name="Refresh README"
+                                            Command="{Binding LoadRepositoryReadmeCommand}">
+                                        <ui:SymbolIcon Symbol="ArrowSync20" FontSize="15" />
+                                    </Button>
                                 </StackPanel>
                                 <TextBlock Text="{Binding ReadmeHeaderText}" Style="{StaticResource SectionHeadingTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             </DockPanel>

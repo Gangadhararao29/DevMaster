@@ -22,8 +22,30 @@
 
             <ui:SymbolIcon Grid.Row="0" Grid.Column="1"
                            Symbol="{Binding IconSymbol, ElementName=Root}"
-                           FontSize="15"
-                           Foreground="{Binding Tone, ElementName=Root, Converter={StaticResource ToneForegroundConverter}}" />
+                           FontSize="15">
+                <ui:SymbolIcon.Style>
+                    <Style TargetType="ui:SymbolIcon">
+                        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Success">
+                                <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Warning">
+                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Danger">
+                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Info">
+                                <Setter Property="Foreground" Value="{DynamicResource InfoBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Accent">
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ui:SymbolIcon.Style>
+            </ui:SymbolIcon>
 
             <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
                        Text="{Binding Value, ElementName=Root}"

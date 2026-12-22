@@ -1,14 +1,11 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using DevMaster.Desktop.ViewModels;
 
 namespace DevMaster.Desktop.Views;
 
 public partial class SystemDoctorView : UserControl
 {
-    private UniformGrid? _toolsGrid;
-
     public SystemDoctorView()
     {
         InitializeComponent();
@@ -24,12 +21,6 @@ public partial class SystemDoctorView : UserControl
         }
     }
 
-    private void OnToolsGridLoaded(object sender, RoutedEventArgs e)
-    {
-        _toolsGrid = sender as UniformGrid;
-        UpdateResponsiveLayout(RootScrollViewer.ActualWidth);
-    }
-
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
     {
         UpdateResponsiveLayout(e.NewSize.Width);
@@ -42,14 +33,17 @@ public partial class SystemDoctorView : UserControl
             return;
         }
 
-        MetricsGrid.Columns = availableWidth >= 900 ? 4 : 2;
+        // Hide lower-priority DataGrid columns on narrow viewports
+        var showSecondaryColumns = availableWidth >= 880;
+        SourceColumn.Visibility = showSecondaryColumns ? Visibility.Visible : Visibility.Collapsed;
+        LocationColumn.Visibility = availableWidth >= 740 ? Visibility.Visible : Visibility.Collapsed;
 
         if (availableWidth < 860)
         {
             HealthCol.Width = new GridLength(1, GridUnitType.Star);
             SplitSpacerCol.Width = new GridLength(0);
             PathCol.Width = new GridLength(0);
-            SplitSpacerRow.Height = new GridLength(12);
+            SplitSpacerRow.Height = new GridLength(16);
             Grid.SetColumn(PathCard, 0);
             Grid.SetRow(PathCard, 2);
             Grid.SetColumnSpan(PathCard, 3);
@@ -57,22 +51,12 @@ public partial class SystemDoctorView : UserControl
         else
         {
             HealthCol.Width = new GridLength(1, GridUnitType.Star);
-            SplitSpacerCol.Width = new GridLength(12);
+            SplitSpacerCol.Width = new GridLength(16);
             PathCol.Width = new GridLength(1, GridUnitType.Star);
             SplitSpacerRow.Height = new GridLength(0);
             Grid.SetColumn(PathCard, 2);
             Grid.SetRow(PathCard, 0);
             Grid.SetColumnSpan(PathCard, 1);
-        }
-
-        if (_toolsGrid is not null)
-        {
-            _toolsGrid.Columns = availableWidth switch
-            {
-                >= 1120 => 3,
-                >= 700 => 2,
-                _ => 1
-            };
         }
     }
 }

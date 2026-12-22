@@ -1,15 +1,40 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <!-- 8px Spacing Scale (with 4px compact step) -->
+    <sys:Double x:Key="SpaceXs">4</sys:Double>
+    <sys:Double x:Key="SpaceSm">8</sys:Double>
+    <sys:Double x:Key="SpaceMd">12</sys:Double>
+    <sys:Double x:Key="SpaceLg">16</sys:Double>
+    <sys:Double x:Key="SpaceXl">24</sys:Double>
+    <sys:Double x:Key="Space2Xl">32</sys:Double>
+
+    <!-- Corner Radii -->
     <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
     <CornerRadius x:Key="CardCornerRadius">8</CornerRadius>
     <CornerRadius x:Key="BadgeCornerRadius">4</CornerRadius>
 
-    <Thickness x:Key="PagePadding">20,16,20,20</Thickness>
-    <Thickness x:Key="CardPadding">14,12</Thickness>
-    <Thickness x:Key="CompactCardPadding">10,8</Thickness>
-    <Thickness x:Key="SectionMarginBottom">14</Thickness>
+    <!-- Border Thickness -->
+    <Thickness x:Key="BorderThicknessThin">1</Thickness>
+    <Thickness x:Key="BorderThicknessNone">0</Thickness>
 
-    <sys:Double x:Key="ControlHeightCompact">30</sys:Double>
-    <sys:Double x:Key="ControlHeightStandard">34</sys:Double>
+    <!-- Padding & Margins -->
+    <Thickness x:Key="PagePadding">24,20,24,24</Thickness>
+    <Thickness x:Key="CardPadding">16</Thickness>
+    <Thickness x:Key="CompactCardPadding">12,10</Thickness>
+    <Thickness x:Key="SectionMarginBottom">0,0,0,16</Thickness>
+    <Thickness x:Key="MajorSectionMarginBottom">0,0,0,24</Thickness>
+    <Thickness x:Key="ControlGroupSpacing">0,0,8,0</Thickness>
+    <Thickness x:Key="ControlMarginBottom">0,0,0,12</Thickness>
+
+    <!-- Shell & Control Dimensions -->
+    <sys:Double x:Key="SidebarExpandedWidth">230</sys:Double>
+    <sys:Double x:Key="SidebarCollapsedWidth">60</sys:Double>
+    <sys:Double x:Key="ToolbarHeight">48</sys:Double>
+    <sys:Double x:Key="StatusBarHeight">28</sys:Double>
+    <sys:Double x:Key="ControlHeightCompact">28</sys:Double>
+    <sys:Double x:Key="ControlHeightStandard">32</sys:Double>
+    <sys:Double x:Key="InputHeight">32</sys:Double>
+    <sys:Double x:Key="ButtonHeightCompact">28</sys:Double>
+    <sys:Double x:Key="ButtonHeightStandard">32</sys:Double>
 </ResourceDictionary>

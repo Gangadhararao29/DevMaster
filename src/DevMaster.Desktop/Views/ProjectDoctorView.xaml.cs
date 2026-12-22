@@ -19,4 +19,15 @@ public partial class ProjectDoctorView : UserControl
             await vm.InitializeCommand.ExecuteAsync(null);
         }
     }
+
+    private void OnViewSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width <= 0)
+        {
+            return;
+        }
+
+        DepMetricsGrid.Columns = e.NewSize.Width >= 820 ? 4 : 2;
+        SavedProjectCol.Width = e.NewSize.Width < 720 ? new GridLength(160) : new GridLength(220);
+    }
 }

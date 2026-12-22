@@ -9,18 +9,20 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid Grid.Row="0" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0">
+                <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Header, ElementName=Root}"
-                               Style="{StaticResource SectionHeadingTextStyle}" />
+                               Style="{StaticResource CardTitleTextStyle}"
+                               TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding Subtitle, ElementName=Root}"
                                Style="{StaticResource MetadataTextStyle}"
                                Margin="0,2,0,0"
+                               TextWrapping="Wrap"
                                Visibility="{Binding Subtitle, ElementName=Root, Converter={StaticResource StringVisibilityConverter}}" />
                 </StackPanel>
 

@@ -5,9 +5,12 @@
     <Color x:Key="SidebarBackgroundColor">#F1F5F9</Color>
     <Color x:Key="SurfaceColor">#FFFFFF</Color>
     <Color x:Key="SurfaceSecondaryColor">#F8FAFC</Color>
-    <Color x:Key="SurfaceHoverColor">#EFF6FF</Color>
+    <Color x:Key="SurfaceElevatedColor">#FFFFFF</Color>
+    <Color x:Key="SurfaceHoverColor">#F1F5F9</Color>
+    <Color x:Key="SelectedBackgroundColor">#EFF6FF</Color>
     <Color x:Key="BorderSubtleColor">#E2E8F0</Color>
     <Color x:Key="BorderStrongColor">#CBD5E1</Color>
+    <Color x:Key="DividerColor">#E2E8F0</Color>
 
     <!-- Text -->
     <Color x:Key="TextPrimaryColor">#0F172A</Color>
@@ -15,20 +18,26 @@
     <Color x:Key="TextMutedColor">#64748B</Color>
     <Color x:Key="TextOnAccentColor">#FFFFFF</Color>
 
+    <!-- Disabled & Focus -->
+    <Color x:Key="DisabledBackgroundColor">#F1F5F9</Color>
+    <Color x:Key="DisabledForegroundColor">#94A3B8</Color>
+    <Color x:Key="DisabledBorderColor">#E2E8F0</Color>
+    <Color x:Key="FocusColor">#2563EB</Color>
+
     <!-- Single Primary Accent -->
     <Color x:Key="AccentColor">#2563EB</Color>
     <Color x:Key="AccentHoverColor">#1D4ED8</Color>
-    <Color x:Key="AccentSoftBackgroundColor">#DBEAFE</Color>
+    <Color x:Key="AccentSoftBackgroundColor">#EFF6FF</Color>
 
     <!-- Semantic Status -->
     <Color x:Key="SuccessColor">#15803D</Color>
-    <Color x:Key="SuccessSoftColor">#DCFCE7</Color>
+    <Color x:Key="SuccessSoftColor">#F0FDF4</Color>
     <Color x:Key="WarningColor">#B45309</Color>
-    <Color x:Key="WarningSoftColor">#FEF3C7</Color>
+    <Color x:Key="WarningSoftColor">#FFFBEB</Color>
     <Color x:Key="DangerColor">#B91C1C</Color>
-    <Color x:Key="DangerSoftColor">#FEE2E2</Color>
+    <Color x:Key="DangerSoftColor">#FEF2F2</Color>
     <Color x:Key="InfoColor">#0369A1</Color>
-    <Color x:Key="InfoSoftColor">#E0F2FE</Color>
+    <Color x:Key="InfoSoftColor">#F0F9FF</Color>
 
     <!-- Terminal Surface -->
     <Color x:Key="TerminalBackgroundColor">#0F172A</Color>
@@ -41,13 +50,20 @@
     <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="{StaticResource SidebarBackgroundColor}" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
     <SolidColorBrush x:Key="SurfaceSecondaryBrush" Color="{StaticResource SurfaceSecondaryColor}" />
+    <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="{StaticResource SurfaceElevatedColor}" />
     <SolidColorBrush x:Key="SurfaceHoverBrush" Color="{StaticResource SurfaceHoverColor}" />
+    <SolidColorBrush x:Key="SelectedBrush" Color="{StaticResource SelectedBackgroundColor}" />
     <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderSubtleColor}" />
     <SolidColorBrush x:Key="BorderStrongBrush" Color="{StaticResource BorderStrongColor}" />
+    <SolidColorBrush x:Key="DividerBrush" Color="{StaticResource DividerColor}" />
     <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
     <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
     <SolidColorBrush x:Key="TextOnAccentBrush" Color="{StaticResource TextOnAccentColor}" />
+    <SolidColorBrush x:Key="DisabledBackgroundBrush" Color="{StaticResource DisabledBackgroundColor}" />
+    <SolidColorBrush x:Key="DisabledForegroundBrush" Color="{StaticResource DisabledForegroundColor}" />
+    <SolidColorBrush x:Key="DisabledBorderBrush" Color="{StaticResource DisabledBorderColor}" />
+    <SolidColorBrush x:Key="FocusBrush" Color="{StaticResource FocusColor}" />
     <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
     <SolidColorBrush x:Key="AccentHoverBrush" Color="{StaticResource AccentHoverColor}" />
     <SolidColorBrush x:Key="AccentSoftBackgroundBrush" Color="{StaticResource AccentSoftBackgroundColor}" />

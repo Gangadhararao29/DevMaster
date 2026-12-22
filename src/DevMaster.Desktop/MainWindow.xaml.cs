@@ -47,6 +47,15 @@ public partial class MainWindow : FluentWindow
 
         UpdateNavColumnWidth();
         SyncNavigationChecked(_navigationService.CurrentPage);
+        SizeChanged += OnWindowSizeChanged;
+    }
+
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width > 0 && e.NewSize.Width < 960 && !_viewModel.IsNavigationCollapsed)
+        {
+            _viewModel.IsNavigationCollapsed = true;
+        }
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -193,7 +202,7 @@ public partial class MainWindow : FluentWindow
 
     private void UpdateNavColumnWidth()
     {
-        NavColumn.Width = _viewModel.IsNavigationCollapsed ? new GridLength(60) : new GridLength(216);
+        NavColumn.Width = _viewModel.IsNavigationCollapsed ? new GridLength(60) : new GridLength(230);
     }
 
     private void SyncNavigationChecked(NavigationPageKey key)

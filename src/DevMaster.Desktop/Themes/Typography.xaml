@@ -4,9 +4,10 @@
     <FontFamily x:Key="PrimaryFontFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas, Courier New</FontFamily>
 
-    <sys:Double x:Key="PageTitleFontSize">24</sys:Double>
-    <sys:Double x:Key="SectionHeadingFontSize">16</sys:Double>
-    <sys:Double x:Key="SubHeadingFontSize">14</sys:Double>
+    <sys:Double x:Key="PageTitleFontSize">22</sys:Double>
+    <sys:Double x:Key="SectionHeadingFontSize">15</sys:Double>
+    <sys:Double x:Key="CardTitleFontSize">14</sys:Double>
+    <sys:Double x:Key="SubHeadingFontSize">13.5</sys:Double>
     <sys:Double x:Key="BodyFontSize">13</sys:Double>
     <sys:Double x:Key="MetadataFontSize">11.5</sys:Double>
 
@@ -24,9 +25,20 @@
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
+    <Style x:Key="PageSubtitleTextStyle" TargetType="TextBlock" BasedOn="{StaticResource PageDescriptionTextStyle}" />
+
     <Style x:Key="SectionHeadingTextStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource PrimaryFontFamily}" />
         <Setter Property="FontSize" Value="{StaticResource SectionHeadingFontSize}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+
+    <Style x:Key="SectionTitleTextStyle" TargetType="TextBlock" BasedOn="{StaticResource SectionHeadingTextStyle}" />
+
+    <Style x:Key="CardTitleTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource PrimaryFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource CardTitleFontSize}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
@@ -35,6 +47,12 @@
         <Setter Property="FontFamily" Value="{StaticResource PrimaryFontFamily}" />
         <Setter Property="FontSize" Value="{StaticResource BodyFontSize}" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+
+    <Style x:Key="SecondaryBodyTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource PrimaryFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource BodyFontSize}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
 
     <Style x:Key="MetadataTextStyle" TargetType="TextBlock">

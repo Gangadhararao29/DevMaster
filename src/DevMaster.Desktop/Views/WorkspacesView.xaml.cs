@@ -20,7 +20,7 @@ public partial class WorkspacesView : UserControl
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        UpdateGridColumns(ProjectsScrollViewer.ActualWidth);
+        UpdateResponsiveLayout(ProjectsScrollViewer.ActualWidth);
         if (DataContext is WorkspacesViewModel vm && vm.FilteredProjects.Count == 0)
         {
             await vm.LoadProjectsCommand.ExecuteAsync(null);
@@ -30,12 +30,35 @@ public partial class WorkspacesView : UserControl
     private void OnProjectsGridLoaded(object sender, RoutedEventArgs e)
     {
         _projectsGrid = sender as UniformGrid;
-        UpdateGridColumns(ProjectsScrollViewer.ActualWidth);
+        UpdateResponsiveLayout(ProjectsScrollViewer.ActualWidth);
     }
 
     private void OnProjectsAreaSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        UpdateGridColumns(e.NewSize.Width);
+        UpdateResponsiveLayout(e.NewSize.Width);
+    }
+
+    private void OnProjectRowDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (IsWithinButton(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        if (DataContext is WorkspacesViewModel vm && vm.SelectedProject is not null)
+        {
+            vm.OpenWorkspaceCommand.Execute(vm.SelectedProject);
+        }
+    }
+
+    private void OnMoreActionsClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.ContextMenu is not null)
+        {
+            btn.ContextMenu.DataContext = btn.DataContext;
+            btn.ContextMenu.PlacementTarget = btn;
+            btn.ContextMenu.IsOpen = true;
+        }
     }
 
     private void OnProjectCardMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -67,9 +90,9 @@ public partial class WorkspacesView : UserControl
 
             source = source switch
             {
-                System.Windows.Media.Visual or Visual3D => VisualTreeHelper.GetParent(source),
+                Visual or Visual3D => VisualTreeHelper.GetParent(source),
                 FrameworkContentElement contentElement => contentElement.Parent,
-                System.Windows.ContentElement contentElement => System.Windows.ContentOperations.GetParent(contentElement),
+                ContentElement contentElement => ContentOperations.GetParent(contentElement),
                 _ => LogicalTreeHelper.GetParent(source)
             };
         }
@@ -77,18 +100,24 @@ public partial class WorkspacesView : UserControl
         return false;
     }
 
-    private void UpdateGridColumns(double availableWidth)
+    private void UpdateResponsiveLayout(double availableWidth)
     {
-        if (_projectsGrid is null || availableWidth <= 0)
+        if (availableWidth <= 0)
         {
             return;
         }
 
-        _projectsGrid.Columns = availableWidth switch
+        LastOpenedColumn.Visibility = availableWidth >= 820 ? Visibility.Visible : Visibility.Collapsed;
+        TechColumn.Visibility = availableWidth >= 700 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (_projectsGrid is not null)
         {
-            >= 1120 => 3,
-            >= 700 => 2,
-            _ => 1
-        };
+            _projectsGrid.Columns = availableWidth switch
+            {
+                >= 1120 => 3,
+                >= 700 => 2,
+                _ => 1
+            };
+        }
     }
 }

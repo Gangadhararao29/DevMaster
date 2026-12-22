@@ -5,7 +5,7 @@
              x:Name="Root">
     <Border x:Name="BannerBorder"
             CornerRadius="{StaticResource ControlCornerRadius}"
-            Padding="12,9"
+            Padding="12,8"
             BorderThickness="1"
             Background="{DynamicResource SurfaceSecondaryBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}">
@@ -47,49 +47,59 @@
                            Symbol="ErrorCircle20"
                            FontSize="16"
                            VerticalAlignment="Top"
-                           Margin="0,1,10,0"
+                           Margin="0,2,10,0"
                            Foreground="{DynamicResource TextSecondaryBrush}">
                 <ui:SymbolIcon.Style>
                     <Style TargetType="ui:SymbolIcon">
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Success">
                                 <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                <Setter Property="Symbol" Value="CheckmarkCircle20" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Warning">
                                 <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                <Setter Property="Symbol" Value="Warning20" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Danger">
                                 <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                <Setter Property="Symbol" Value="ErrorCircle20" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Info">
                                 <Setter Property="Foreground" Value="{DynamicResource InfoBrush}" />
+                                <Setter Property="Symbol" Value="Info20" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding Tone, ElementName=Root}" Value="Accent">
                                 <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                <Setter Property="Symbol" Value="Info20" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </ui:SymbolIcon.Style>
             </ui:SymbolIcon>
 
-            <StackPanel Grid.Column="1">
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Title, ElementName=Root}"
                            FontSize="13"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextPrimaryBrush}"
+                           TextTrimming="CharacterEllipsis"
                            Visibility="{Binding Title, ElementName=Root, Converter={StaticResource StringVisibilityConverter}}" />
                 <TextBlock Text="{Binding Message, ElementName=Root}"
-                           FontSize="13"
+                           FontSize="12.5"
                            Foreground="{DynamicResource TextPrimaryBrush}"
                            TextWrapping="Wrap" />
             </StackPanel>
 
             <Button Grid.Column="2"
-                    Content="Dismiss"
                     Style="{StaticResource SubtleIconButtonStyle}"
                     Command="{Binding DismissCommand, ElementName=Root}"
+                    ToolTip="Dismiss notification"
+                    AutomationProperties.Name="Dismiss notification"
                     Visibility="{Binding CanDismiss, ElementName=Root, Converter={StaticResource BoolVisibilityConverter}}"
-                    Margin="8,0,0,0" />
+                    VerticalAlignment="Center"
+                    Margin="8,0,0,0">
+                <ui:SymbolIcon Symbol="Dismiss16" FontSize="12" />
+            </Button>
         </Grid>
     </Border>
 </UserControl>

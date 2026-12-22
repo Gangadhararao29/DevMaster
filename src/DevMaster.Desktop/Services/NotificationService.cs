@@ -21,12 +21,14 @@ public interface INotificationService
 }
 
 /// <summary>
-/// Non-blocking shell notification service for status banners and notification history.
+/// Non-blocking shell notification service for auto-dismissing toast banners and notification history.
 /// </summary>
 public sealed class NotificationService : INotificationService
 {
     private const int MaxHistory = 50;
+    private static readonly TimeSpan AutoDismissDelay = TimeSpan.FromSeconds(5);
     private readonly ObservableCollection<NotificationMessage> _history = [];
+    private CancellationTokenSource? _autoDismissCts;
 
     public ReadOnlyObservableCollection<NotificationMessage> History { get; }
     public NotificationMessage? ActiveBanner { get; private set; }
@@ -56,6 +58,7 @@ public sealed class NotificationService : INotificationService
             }
             ActiveBanner = item;
             BannerChanged?.Invoke(this, EventArgs.Empty);
+            ScheduleAutoDismiss(item.Id);
         }
 
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
@@ -71,6 +74,15 @@ public sealed class NotificationService : INotificationService
 
     public void DismissBanner()
     {
+        _autoDismissCts?.Cancel();
+        _autoDismissCts?.Dispose();
+        _autoDismissCts = null;
+
+        if (ActiveBanner is null)
+        {
+            return;
+        }
+
         ActiveBanner = null;
         BannerChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -78,5 +90,47 @@ public sealed class NotificationService : INotificationService
     public void ClearHistory()
     {
         _history.Clear();
+    }
+
+    private void ScheduleAutoDismiss(string notificationId)
+    {
+        _autoDismissCts?.Cancel();
+        _autoDismissCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _autoDismissCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(AutoDismissDelay, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var dispatcher = System.Windows.Application.Current?.Dispatcher;
+                void DismissIfCurrent()
+                {
+                    if (!token.IsCancellationRequested && ActiveBanner?.Id == notificationId)
+                    {
+                        DismissBanner();
+                    }
+                }
+
+                if (dispatcher is null)
+                {
+                    DismissIfCurrent();
+                }
+                else
+                {
+                    await dispatcher.InvokeAsync(DismissIfCurrent);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, token);
     }
 }

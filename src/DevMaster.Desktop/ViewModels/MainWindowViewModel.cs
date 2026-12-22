@@ -106,7 +106,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
             OnPropertyChanged(nameof(NotificationTone));
         };
         _notificationService.BannerChanged += (_, _) => SyncNotificationBanner();
-        _runTracker.ActiveRunsChanged += (_, _) => ActiveProcessCount = _runTracker.ActiveRunCount;
+        _runTracker.ActiveRunsChanged += (_, _) =>
+        {
+            ActiveProcessCount = _runTracker.ActiveRunCount;
+            if (!HasActiveNotification)
+            {
+                StatusMessage = ActiveProcessCount > 0
+                    ? $"{ActiveProcessCount} {(ActiveProcessCount == 1 ? "process" : "processes")} running"
+                    : "Ready";
+            }
+        };
         _session.PropertyChanged += async (_, e) =>
         {
             if (e.PropertyName == nameof(WorkspaceSessionState.SelectedProjectId))
@@ -206,6 +215,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SyncNotificationBanner();
     }
 
+    [RelayCommand]
+    private void OpenCurrentProject()
+    {
+        _navigationService.Navigate(
+            string.IsNullOrWhiteSpace(_session.SelectedProjectId)
+                ? NavigationPageKey.Workspaces
+                : NavigationPageKey.ProjectWorkspace);
+    }
+
+    [RelayCommand]
+    private void OpenActiveRuns()
+    {
+        _navigationService.Navigate(NavigationPageKey.ActiveRuns);
+    }
+
     private void OnNavigated(object? sender, NavigationPageKey pageKey)
     {
         CurrentPageKey = pageKey;
@@ -224,6 +248,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
         NotificationText = active?.Message ?? string.Empty;
         NotificationTone = active?.Tone ?? StatusTone.Info;
         NotificationCount = _notificationService.History.Count;
+
+        if (active is not null)
+        {
+            StatusMessage = string.IsNullOrWhiteSpace(active.Title) ? active.Message : active.Title;
+        }
+        else
+        {
+            StatusMessage = ActiveProcessCount > 0
+                ? $"{ActiveProcessCount} {(ActiveProcessCount == 1 ? "process" : "processes")} running"
+                : "Ready";
+        }
     }
 
     private async Task RefreshCurrentProjectLabelAsync()

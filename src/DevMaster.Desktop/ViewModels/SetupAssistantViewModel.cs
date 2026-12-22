@@ -184,6 +184,7 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
     {
         if (SelectedTool is null) return;
         IsWorking = true;
+        ProgressMessage = $"Checking WinGet availability for {SelectedTool.DisplayName}...";
         try
         {
             if (SelectedTool.InstallStrategy == InstallStrategy.NpmGlobal &&
@@ -209,6 +210,7 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
         finally
         {
             IsWorking = false;
+            ProgressMessage = string.Empty;
         }
     }
 
@@ -251,6 +253,7 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
         finally
         {
             IsWorking = false;
+            ProgressMessage = string.Empty;
         }
     }
 
