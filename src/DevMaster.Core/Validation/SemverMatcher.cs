@@ -8,7 +8,8 @@ public sealed record ParsedSemver(
     int Minor,
     int Patch,
     string? Prerelease = null,
-    string? Build = null) : IComparable<ParsedSemver>
+    string? Build = null,
+    int Revision = 0) : IComparable<ParsedSemver>
 {
     public int CompareTo(ParsedSemver? other)
     {
@@ -18,6 +19,8 @@ public sealed record ParsedSemver(
         cmp = Minor.CompareTo(other.Minor);
         if (cmp != 0) return cmp;
         cmp = Patch.CompareTo(other.Patch);
+        if (cmp != 0) return cmp;
+        cmp = Revision.CompareTo(other.Revision);
         if (cmp != 0) return cmp;
 
         if (string.IsNullOrEmpty(Prerelease) && string.IsNullOrEmpty(other.Prerelease)) return 0;
@@ -55,7 +58,7 @@ public sealed record ParsedSemver(
 
     public override string ToString()
     {
-        var core = $"{Major}.{Minor}.{Patch}";
+        var core = Revision > 0 ? $"{Major}.{Minor}.{Patch}.{Revision}" : $"{Major}.{Minor}.{Patch}";
         return string.IsNullOrEmpty(Prerelease) ? core : $"{core}-{Prerelease}";
     }
 }
@@ -81,10 +84,11 @@ public static partial class SemverMatcher
         if (!int.TryParse(match.Groups[1].Value, out var major)) return null;
         var minor = match.Groups[2].Success && int.TryParse(match.Groups[2].Value, out var m) ? m : 0;
         var patch = match.Groups[3].Success && int.TryParse(match.Groups[3].Value, out var p) ? p : 0;
+        var revision = match.Groups[4].Success && int.TryParse(match.Groups[4].Value, out var r) ? r : 0;
         var pre = match.Groups[5].Success ? match.Groups[5].Value : null;
         var build = match.Groups[6].Success ? match.Groups[6].Value : null;
 
-        return new ParsedSemver(major, minor, patch, pre, build);
+        return new ParsedSemver(major, minor, patch, pre, build, revision);
     }
 
     public static string? ExtractFirstVersion(string? raw)

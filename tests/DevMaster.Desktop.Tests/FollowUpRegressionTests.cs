@@ -2,6 +2,7 @@ using DevMaster.Core.Common;
 using DevMaster.Core.Enums;
 using DevMaster.Core.Interfaces;
 using DevMaster.Core.Models;
+using DevMaster.Desktop.Services;
 using DevMaster.Desktop.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -51,10 +52,20 @@ public sealed class FollowUpRegressionTests : IDisposable
     public async Task WorkspacesViewModel_FilterSortAndDelete_MaintainsSelectionConsistency()
     {
         var store = _provider.GetRequiredService<IDevMasterStore>();
+        var session = _provider.GetRequiredService<WorkspaceSessionState>();
         var p1 = await store.CreateProjectAsync(new ProjectRecord { Id = "p1", Name = "Alpha", Description = "desc", RootPath = _tempDir, IsFavourite = false, Tags = ["dotnet"] });
         var p2 = await store.CreateProjectAsync(new ProjectRecord { Id = "p2", Name = "Beta", Description = "desc", RootPath = _tempDir, IsFavourite = true, Tags = ["node"] });
 
-        var vm = _provider.GetRequiredService<WorkspacesViewModel>();
+        var vm = new WorkspacesViewModel(
+            store,
+            _provider.GetRequiredService<IDesktopSettingsService>(),
+            _provider.GetRequiredService<ISampleProjectService>(),
+            _provider.GetRequiredService<IProjectDiscoveryService>(),
+            new ConfirmingDialogService(),
+            _provider.GetRequiredService<INavigationService>(),
+            _provider.GetRequiredService<INotificationService>(),
+            session);
+
         await vm.LoadProjectsCommand.ExecuteAsync(null);
 
         Assert.Equal(2, vm.FilteredProjects.Count);
@@ -73,20 +84,42 @@ public sealed class FollowUpRegressionTests : IDisposable
         Assert.Equal(2, vm.FilteredProjects.Count);
         Assert.False(vm.HasActiveFilter);
 
-        // Delete the currently selected project and verify selection updates cleanly
-        vm.SelectedProject = vm.FilteredProjects.First(p => p.Id == p1.Id);
-        await store.DeleteProjectAsync(p1.Id, p1.Revision);
-        await vm.LoadProjectsCommand.ExecuteAsync(null);
+        // Delete the currently selected project via ViewModel command and verify selection & session cleanup
+        var targetP1 = vm.FilteredProjects.First(p => p.Id == p1.Id);
+        vm.SelectedProject = targetP1;
+        session.SelectedProjectId = p1.Id;
+        await vm.DeleteProjectCommand.ExecuteAsync(targetP1);
+
+        Assert.Null(session.SelectedProjectId);
         Assert.Single(vm.FilteredProjects);
         Assert.NotEqual(p1.Id, vm.SelectedProject?.Id);
         Assert.Equal(p2.Id, vm.SelectedProject?.Id);
 
-        // Delete remaining project and verify SelectedProject becomes null
-        await store.DeleteProjectAsync(p2.Id, p2.Revision);
-        await vm.LoadProjectsCommand.ExecuteAsync(null);
+        // Delete remaining project via ViewModel command and verify empty state
+        var targetP2 = vm.FilteredProjects.First(p => p.Id == p2.Id);
+        vm.SelectedProject = targetP2;
+        session.SelectedProjectId = p2.Id;
+        await vm.DeleteProjectCommand.ExecuteAsync(targetP2);
+
+        Assert.Null(session.SelectedProjectId);
         Assert.Empty(vm.FilteredProjects);
         Assert.Null(vm.SelectedProject);
         Assert.True(vm.HasNoProjects);
+    }
+
+    private sealed class ConfirmingDialogService : IDialogService
+    {
+        public Task<bool> ConfirmAsync(string title, string message, string confirmLabel = "Confirm", bool isDangerous = false) =>
+            Task.FromResult(true);
+
+        public Task<bool> RequestApprovalAsync(string title, string description, string commandText, string workingDirectory, string? warningText = null, string approveLabel = "Approve & Run") =>
+            Task.FromResult(true);
+
+        public Task<string?> PickIdeAsync(string repositoryName, string currentIde) =>
+            Task.FromResult<string?>(null);
+
+        public Task<ProjectRecord?> ShowProjectWizardAsync() =>
+            Task.FromResult<ProjectRecord?>(null);
     }
 
     public void Dispose()

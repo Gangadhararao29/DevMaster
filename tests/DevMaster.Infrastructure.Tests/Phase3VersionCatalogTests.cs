@@ -171,6 +171,64 @@ public sealed class Phase3VersionCatalogTests : IDisposable
         Assert.Equal("3.0.0-alpha.1", preOnly.LatestPrereleaseVersion);
     }
 
+    [Fact]
+    public async Task WinGet_SortsNumericPrereleasesStableAndBuildMetadataAndSkipsInvalidLines()
+    {
+        const string wingetStdout = """
+            not-a-version
+            1.2.3.4.5
+            1.0.0-alpha.2
+            1.0.0-alpha.10
+            1.0.0-rc.1
+            1.0.0+build.1
+            1.0.0+build.2
+            ...
+            """;
+
+        var sut = new VersionCatalogService(
+            _store,
+            new ToolCatalogue(),
+            httpClient: null,
+            processRunner: (_, _, _, _) => Task.FromResult((0, wingetStdout, false, false)));
+
+        var catalog = await sut.GetCatalogAsync("git", forceRefresh: true, offline: false);
+
+        // Stable 1.0.0+build.* sorts ahead of prereleases; alpha.10 sorts ahead of alpha.2
+        Assert.Equal(5, catalog.AvailableVersions.Count);
+        Assert.StartsWith("1.0.0+build.", catalog.AvailableVersions[0].Version);
+        Assert.StartsWith("1.0.0+build.", catalog.AvailableVersions[1].Version);
+        Assert.Equal("1.0.0-rc.1", catalog.AvailableVersions[2].Version);
+        Assert.Equal("1.0.0-alpha.10", catalog.AvailableVersions[3].Version);
+        Assert.Equal("1.0.0-alpha.2", catalog.AvailableVersions[4].Version);
+        Assert.StartsWith("1.0.0+build.", catalog.LatestStableVersion);
+    }
+
+    [Fact]
+    public async Task Npm_IgnoresPrereleaseLatestAndInvalidLtsDistTags()
+    {
+        const string npmJson = """
+        {
+          "dist-tags": { "latest": "2.0.0-rc.1", "lts": "2.0.0-beta.1", "next": "2.0.0-rc.2" },
+          "versions": {
+            "1.4.0": {},
+            "1.5.2": {},
+            "2.0.0-beta.1": {},
+            "2.0.0-rc.1": {},
+            "2.0.0-rc.2": {}
+          }
+        }
+        """;
+        using var http = new HttpClient(new StubHttpHandler(npmJson));
+        var sut = new VersionCatalogService(_store, new ToolCatalogue(), http);
+
+        var catalog = await sut.GetCatalogAsync("npm", forceRefresh: true, offline: false);
+
+        Assert.Equal("1.5.2", catalog.LatestStableVersion);
+        Assert.Null(catalog.LatestLtsVersion);
+        Assert.Equal("1.5.2", catalog.RecommendedVersion);
+        Assert.Equal("2.0.0-rc.2", catalog.LatestPrereleaseVersion);
+    }
+
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();

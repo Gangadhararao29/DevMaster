@@ -311,6 +311,12 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
             if (tags.TryGetProperty("next", out var n)) next = n.GetString();
         }
 
+        var validLts = !string.IsNullOrWhiteSpace(lts) &&
+                       SemverMatcher.ParseSemver(lts) is not null &&
+                       !lts.Split('+')[0].Contains('-', StringComparison.Ordinal)
+            ? lts
+            : null;
+
         var entries = new List<VersionCatalogEntry>();
         if (doc.RootElement.TryGetProperty("versions", out var versions) && versions.ValueKind == JsonValueKind.Object)
         {
@@ -325,7 +331,7 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
             foreach (var v in allVers)
             {
                 var isPre = v.Split('+')[0].Contains('-', StringComparison.Ordinal);
-                var channel = v == lts
+                var channel = v == validLts
                     ? VersionChannel.Lts
                     : isPre
                         ? VersionChannel.Preview
@@ -335,7 +341,9 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
             }
         }
 
-        var latestStable = (latest is not null && !latest.Split('+')[0].Contains('-', StringComparison.Ordinal))
+        var latestStable = (!string.IsNullOrWhiteSpace(latest) &&
+                            SemverMatcher.ParseSemver(latest) is not null &&
+                            !latest.Split('+')[0].Contains('-', StringComparison.Ordinal))
             ? latest
             : entries.FirstOrDefault(e => e.Channel is VersionChannel.Stable or VersionChannel.Lts)?.Version;
 
@@ -343,9 +351,9 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
             ToolId: toolId,
             AvailableVersions: entries,
             LatestStableVersion: latestStable,
-            LatestLtsVersion: lts,
+            LatestLtsVersion: validLts,
             LatestPrereleaseVersion: next ?? entries.FirstOrDefault(e => e.Channel == VersionChannel.Preview)?.Version,
-            RecommendedVersion: lts ?? latestStable,
+            RecommendedVersion: validLts ?? latestStable,
             Source: $"Live (registry.npmjs.org/{packageName})",
             RetrievedAt: DateTimeOffset.UtcNow.ToString("O"),
             IsStale: false);
@@ -380,7 +388,7 @@ public sealed class VersionCatalogService : IVersionCatalogProvider
         var parsedVersions = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var lines = stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        var versionLineRegex = new Regex(@"^[0-9]+(\.[0-9]+)*(?:-[A-Za-z0-9\.-]+)?(?:\+[A-Za-z0-9\.-]+)?$", RegexOptions.Compiled);
+        var versionLineRegex = new Regex(@"^[0-9]+(\.[0-9]+){0,3}(?:-[A-Za-z0-9\.-]+)?(?:\+[A-Za-z0-9\.-]+)?$", RegexOptions.Compiled);
 
         foreach (var line in lines)
         {

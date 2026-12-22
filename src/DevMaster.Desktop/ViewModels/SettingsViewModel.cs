@@ -47,8 +47,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _logSearchText = string.Empty;
     [ObservableProperty] private string _logLevelFilter = "All";
 
-    private bool _isLoadingLaunchTools;
-    private bool _isLoadingBackups;
+    private Task? _launchToolsLoadTask;
+    private Task? _backupsLoadTask;
+    private Task? _diagnosticsLoadTask;
 
     public IReadOnlyList<string> Categories { get; } = ["General", "Workspace", "Developer Tools", "Data & Backup", "Support & Diagnostics"];
     public IReadOnlyList<string> LogLevelFilters { get; } = ["All", "Fatal", "Error", "Warning", "Information", "Debug", "Trace"];
@@ -69,18 +70,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDiagnosticsCategory));
         OnPropertyChanged(nameof(IsLogsCategory));
 
-        if (value == "Developer Tools" && LaunchTools.Count == 0 && !_isLoadingLaunchTools)
-        {
-            _ = LoadLaunchToolsAsync();
-        }
-        else if (value == "Data & Backup" && Backups.Count == 0 && !_isLoadingBackups)
-        {
-            _ = LoadBackupsOnceAsync();
-        }
-        else if (value == "Support & Diagnostics" && Diagnostics is null && !IsLoadingDiagnostics)
-        {
-            _ = RefreshDiagnosticsAsync();
-        }
+        _ = EnsureCategoryLoadedAsync(value);
     }
 
     partial void OnLogSearchTextChanged(string value) => UpdateFilteredLogLines();
@@ -156,18 +146,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             BackupRetentionCount = Math.Clamp(settings.BackupRetentionCount, 1, 100);
             WorkspaceRootPath = settings.WorkspaceRootPath ?? string.Empty;
 
-            if (SelectedCategory == "Developer Tools" && LaunchTools.Count == 0 && !_isLoadingLaunchTools)
-            {
-                await LoadLaunchToolsAsync();
-            }
-            else if (SelectedCategory == "Data & Backup" && Backups.Count == 0 && !_isLoadingBackups)
-            {
-                await LoadBackupsOnceAsync();
-            }
-            else if (SelectedCategory == "Support & Diagnostics" && Diagnostics is null && !IsLoadingDiagnostics)
-            {
-                await RefreshDiagnosticsAsync();
-            }
+            await EnsureCategoryLoadedAsync(SelectedCategory);
         }
         catch (Exception ex)
         {
@@ -175,10 +154,24 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    private async Task LoadLaunchToolsAsync()
+    private Task EnsureCategoryLoadedAsync(string category) => category switch
     {
-        if (_isLoadingLaunchTools) return;
-        _isLoadingLaunchTools = true;
+        "Developer Tools" => LaunchTools.Count == 0 ? EnsureLaunchToolsLoadedAsync() : Task.CompletedTask,
+        "Data & Backup" => Backups.Count == 0 ? EnsureBackupsLoadedAsync() : Task.CompletedTask,
+        "Support & Diagnostics" => Diagnostics is null ? EnsureDiagnosticsLoadedAsync() : Task.CompletedTask,
+        _ => Task.CompletedTask
+    };
+
+    private Task EnsureLaunchToolsLoadedAsync()
+    {
+        if (_launchToolsLoadTask is not null) return _launchToolsLoadTask;
+        var task = LoadLaunchToolsCoreAsync();
+        _launchToolsLoadTask = task;
+        return task;
+    }
+
+    private async Task LoadLaunchToolsCoreAsync()
+    {
         try
         {
             var tools = await _toolDetector.DetectToolsAsync();
@@ -190,22 +183,36 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         finally
         {
-            _isLoadingLaunchTools = false;
+            _launchToolsLoadTask = null;
         }
     }
 
-    private async Task LoadBackupsOnceAsync()
+    private Task EnsureBackupsLoadedAsync()
     {
-        if (_isLoadingBackups) return;
-        _isLoadingBackups = true;
+        if (_backupsLoadTask is not null) return _backupsLoadTask;
+        var task = LoadBackupsCoreAsync();
+        _backupsLoadTask = task;
+        return task;
+    }
+
+    private async Task LoadBackupsCoreAsync()
+    {
         try
         {
             await RefreshBackupsAsync();
         }
         finally
         {
-            _isLoadingBackups = false;
+            _backupsLoadTask = null;
         }
+    }
+
+    private Task EnsureDiagnosticsLoadedAsync()
+    {
+        if (_diagnosticsLoadTask is not null) return _diagnosticsLoadTask;
+        var task = RefreshDiagnosticsCoreAsync();
+        _diagnosticsLoadTask = task;
+        return task;
     }
 
     [RelayCommand]
@@ -223,10 +230,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             switch (SelectedCategory)
             {
                 case "Developer Tools":
-                    await LoadLaunchToolsAsync();
+                    await EnsureLaunchToolsLoadedAsync();
                     break;
                 case "Data & Backup":
-                    await RefreshBackupsAsync();
+                    await EnsureBackupsLoadedAsync();
                     break;
                 case "Support & Diagnostics":
                     await RefreshDiagnosticsAsync();
@@ -240,7 +247,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public async Task RefreshDiagnosticsAsync()
+    public Task RefreshDiagnosticsAsync() => EnsureDiagnosticsLoadedAsync();
+
+    private async Task RefreshDiagnosticsCoreAsync()
     {
         IsLoadingDiagnostics = true;
         DiagnosticsErrorMessage = null;
@@ -257,6 +266,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         finally
         {
             IsLoadingDiagnostics = false;
+            _diagnosticsLoadTask = null;
         }
     }
 
