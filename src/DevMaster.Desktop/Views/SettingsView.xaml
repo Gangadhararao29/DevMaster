@@ -65,9 +65,9 @@
                                                 <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AccentSoftBackgroundBrush}" />
-                                                <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                                <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}" />
                                                 <Setter Property="FontWeight" Value="SemiBold" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
@@ -94,40 +94,24 @@
                     <Border Style="{StaticResource SurfaceCardStyle}"
                             Visibility="{Binding IsGeneralCategory, Converter={StaticResource BoolVisibilityConverter}}">
                         <StackPanel>
-                            <TextBlock Text="General &amp; Appearance" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,4" />
-                            <TextBlock Text="Choose your visual theme, tray integration, and network preferences." Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,16" />
+                            <TextBlock Text="General &amp; Appearance" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,2" />
+                            <TextBlock Text="Choose your visual theme, workspace root folder, and network preferences." Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,8" />
 
-                            <TextBlock Text="Theme" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,8" />
-                            <WrapPanel Margin="0,0,0,16">
-                                <Button Content="Light Theme" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SetLightThemeCommand}" Margin="0,0,8,6" />
-                                <Button Content="Dark Theme" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SetDarkThemeCommand}" Margin="0,0,16,6" />
-                                <Button Content="Clear Command Approvals" Style="{StaticResource SubtleButtonStyle}" Command="{Binding ClearCommandApprovalsCommand}" Margin="0,0,0,6" />
+                            <TextBlock Text="Theme" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                            <WrapPanel Margin="0,0,0,2">
+                                <Button Content="Light Theme" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SetLightThemeCommand}" Margin="0,0,8,2" />
+                                <Button Content="Dark Theme" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SetDarkThemeCommand}" Margin="0,0,12,2" />
+                                <Button Content="Clear Command Approvals" Style="{StaticResource SubtleButtonStyle}" Command="{Binding ClearCommandApprovalsCommand}" Margin="0,0,0,2" />
                             </WrapPanel>
 
-                            <Separator Margin="0,0,0,16" Background="{DynamicResource DividerBrush}" />
+                            <Border Height="2" Margin="0,10,0,10" Background="{DynamicResource BorderStrongBrush}" />
 
-                            <TextBlock Text="Application Behaviour" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,10" />
-                            <StackPanel>
-                                <CheckBox Content="Minimize to tray on close" IsChecked="{Binding MinimizeToTrayOnClose}" Margin="0,0,0,10" />
-                                <CheckBox Content="Show tray icon" IsChecked="{Binding ShowTrayIcon}" Margin="0,0,0,10" />
-                                <CheckBox Content="Offline mode (skip online package feeds)" IsChecked="{Binding OfflineMode}" Margin="0,0,0,16" />
-                                <Button Content="Save Preferences" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveGeneralPreferencesCommand}" HorizontalAlignment="Left" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Workspace -->
-                    <Border Style="{StaticResource SurfaceCardStyle}"
-                            Visibility="{Binding IsWorkspaceCategory, Converter={StaticResource BoolVisibilityConverter}}">
-                        <StackPanel>
-                            <TextBlock Text="Workspace Root Folder" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,4" />
+                            <TextBlock Text="Workspace Root Folder" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,2" />
                             <TextBlock Text="Set a root projects folder to display paths as {{root}}/projectname and import all subfolders as separate editable projects."
                                        Style="{StaticResource PageDescriptionTextStyle}"
                                        TextWrapping="Wrap"
-                                       Margin="0,0,0,14" />
-
-                            <TextBlock Text="Root Directory" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
-                            <Grid Margin="0,0,0,12" MaxWidth="680" HorizontalAlignment="Left">
+                                       Margin="0,0,0,6" />
+                            <Grid Margin="0,0,0,6" MaxWidth="680" HorizontalAlignment="Left">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" MinWidth="260" />
                                     <ColumnDefinition Width="Auto" />
@@ -141,12 +125,11 @@
                                         Style="{StaticResource SecondaryButtonStyle}"
                                         Command="{Binding BrowseWorkspaceRootCommand}" />
                             </Grid>
-
-                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,2">
                                 <Button Content="Import Subfolders as Projects"
                                         Style="{StaticResource PrimaryButtonStyle}"
                                         Command="{Binding ImportWorkspaceRootCommand}"
-                                        Margin="0,0,12,4" />
+                                        Margin="0,0,12,2" />
                                 <ui:ProgressRing IsIndeterminate="True"
                                                  Width="18"
                                                  Height="18"
@@ -157,7 +140,15 @@
                                        Style="{StaticResource MetadataTextStyle}"
                                        TextWrapping="Wrap"
                                        Visibility="{Binding WorkspaceImportStatus, Converter={StaticResource StringVisibilityConverter}}"
-                                       Margin="0,10,0,0" />
+                                       Margin="0,4,0,0" />
+
+                            <Border Height="2" Margin="0,10,0,10" Background="{DynamicResource BorderStrongBrush}" />
+
+                            <TextBlock Text="Network" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                            <StackPanel>
+                                <CheckBox Content="Offline mode (skip online package feeds)" IsChecked="{Binding OfflineMode}" Margin="0,0,0,8" />
+                                <Button Content="Save Preferences" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveGeneralPreferencesCommand}" HorizontalAlignment="Left" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -165,14 +156,14 @@
                     <Border Style="{StaticResource SurfaceCardStyle}"
                             Visibility="{Binding IsDeveloperToolsCategory, Converter={StaticResource BoolVisibilityConverter}}">
                         <StackPanel>
-                            <TextBlock Text="Developer Tools &amp; Path Overrides" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,4" />
-                            <TextBlock Text="Override automatic tool discovery when you want DevMaster to launch a specific binary." Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,12" />
+                            <TextBlock Text="Developer Tools &amp; Path Overrides" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,2" />
+                            <TextBlock Text="Override automatic tool discovery when you want DevMaster to launch a specific binary." Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,8" />
                             <ItemsControl ItemsSource="{Binding LaunchTools}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        <Border BorderBrush="{DynamicResource BorderStrongBrush}"
                                                 BorderThickness="0,0,0,1"
-                                                Padding="0,10">
+                                                Padding="0,8">
                                             <DockPanel>
                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                                                     <Button Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" MinHeight="28" Padding="10,4"
@@ -205,50 +196,50 @@
                     <Border Style="{StaticResource SurfaceCardStyle}"
                             Visibility="{Binding IsStorageCategory, Converter={StaticResource BoolVisibilityConverter}}">
                         <StackPanel>
-                            <TextBlock Text="Storage &amp; Backup" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,4" />
-                            <TextBlock Text="Manage configuration export, SQLite database backups, and application reset." Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,14" />
+                            <TextBlock Text="Storage &amp; Backup" Style="{StaticResource SectionHeadingTextStyle}" Margin="0,0,0,2" />
+                            <TextBlock Text="Manage configuration export, SQLite database backups, and application reset." Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,6" />
 
-                            <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,4" TextWrapping="Wrap">
+                            <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,2" TextWrapping="Wrap">
                                 <Run Text="Data Directory: " FontWeight="SemiBold" /><Run Text="{Binding DataDirectory, Mode=OneWay}" />
                             </TextBlock>
-                            <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,12" TextWrapping="Wrap">
+                            <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,6" TextWrapping="Wrap">
                                 <Run Text="SQLite Database: " FontWeight="SemiBold" /><Run Text="{Binding DatabasePath, Mode=OneWay}" />
                             </TextBlock>
 
                             <WrapPanel>
-                                <Button Content="Import Config JSON..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ImportConfigJsonCommand}" Margin="0,0,8,6" />
-                                <Button Content="Export Sanitized Config JSON..." Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ExportSanitizedConfigCommand}" Margin="0,0,8,6" />
+                                <Button Content="Import Config JSON..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ImportConfigJsonCommand}" Margin="0,0,8,2" />
+                                <Button Content="Export Sanitized Config JSON..." Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ExportSanitizedConfigCommand}" Margin="0,0,8,2" />
                             </WrapPanel>
 
                             <TextBlock Text="{Binding ImportStatusMessage}"
                                        Style="{StaticResource BodyTextStyle}"
                                        TextWrapping="Wrap"
                                        Visibility="{Binding ImportStatusMessage, Converter={StaticResource StringVisibilityConverter}}"
-                                       Margin="0,8,0,0" />
+                                       Margin="0,4,0,0" />
 
-                            <Separator Margin="0,16,0,16" Background="{DynamicResource DividerBrush}" />
+                            <Border Height="2" Margin="0,10,0,10" Background="{DynamicResource BorderStrongBrush}" />
 
-                            <TextBlock Text="Database Backup &amp; Restore" Style="{StaticResource CardTitleTextStyle}" Margin="0,0,0,4" />
-                            <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,12" TextWrapping="Wrap">
+                            <TextBlock Text="Database Backup &amp; Restore" Style="{StaticResource CardTitleTextStyle}" Margin="0,0,0,2" />
+                            <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,6" TextWrapping="Wrap">
                                 <Run Text="Backups Directory: " FontWeight="SemiBold" /><Run Text="{Binding BackupsDirectory, Mode=OneWay}" />
                             </TextBlock>
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                <TextBlock Text="Retention count:" Style="{StaticResource BodyTextStyle}" VerticalAlignment="Center" Margin="0,0,8,4" />
-                                <TextBox Style="{StaticResource CompactTextBoxStyle}" Text="{Binding BackupRetentionCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="72" Margin="0,0,12,4" />
-                                <Button Content="Create Backup Now" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding CreateBackupCommand}" Margin="0,0,8,4" />
-                                <Button Content="Restore from File..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RestoreBackupFromFileCommand}" Margin="0,0,0,4" />
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="Retention count:" Style="{StaticResource BodyTextStyle}" VerticalAlignment="Center" Margin="0,0,8,2" />
+                                <TextBox Style="{StaticResource CompactTextBoxStyle}" Text="{Binding BackupRetentionCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="72" Margin="0,0,12,2" />
+                                <Button Content="Create Backup Now" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding CreateBackupCommand}" Margin="0,0,8,2" />
+                                <Button Content="Restore from File..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RestoreBackupFromFileCommand}" Margin="0,0,0,2" />
                             </WrapPanel>
                             <TextBlock Text="{Binding BackupStatusMessage}"
                                        Style="{StaticResource BodyTextStyle}"
                                        TextWrapping="Wrap"
                                        Visibility="{Binding BackupStatusMessage, Converter={StaticResource StringVisibilityConverter}}"
-                                       Margin="0,0,0,8" />
-                            <ItemsControl ItemsSource="{Binding Backups}" Margin="0,0,0,6">
+                                       Margin="0,0,0,4" />
+                            <ItemsControl ItemsSource="{Binding Backups}" Margin="0,0,0,2">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        <Border BorderBrush="{DynamicResource BorderStrongBrush}"
                                                 BorderThickness="0,0,0,1"
-                                                Padding="0,8">
+                                                Padding="0,5">
                                             <DockPanel>
                                                 <Button DockPanel.Dock="Right"
                                                         Content="Restore"
@@ -259,7 +250,7 @@
                                                         CommandParameter="{Binding}" />
                                                 <StackPanel VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding FileName}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
-                                                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,2,0,0">
+                                                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,1,0,0">
                                                         <Run Text="{Binding CreatedAt, Mode=OneWay}" /><Run Text=" • " /><Run Text="{Binding SizeBytes, Mode=OneWay}" /><Run Text=" bytes" />
                                                     </TextBlock>
                                                 </StackPanel>
@@ -269,13 +260,13 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <Separator Margin="0,16,0,16" Background="{DynamicResource DividerBrush}" />
+                            <Border Height="2" Margin="0,10,0,10" Background="{DynamicResource BorderStrongBrush}" />
 
-                            <TextBlock Text="Reset Application Data" Style="{StaticResource CardTitleTextStyle}" Margin="0,0,0,4" />
+                            <TextBlock Text="Reset Application Data" Style="{StaticResource CardTitleTextStyle}" Margin="0,0,0,2" />
                             <TextBlock Text="Clear all stored projects, scan &amp; install history, custom profiles, overrides, approvals, logs, cache, exports, and reset preferences to defaults. Automatic pre-reset backups and local project files on disk are preserved."
                                        Style="{StaticResource PageDescriptionTextStyle}"
                                        TextWrapping="Wrap"
-                                       Margin="0,0,0,12" />
+                                       Margin="0,0,0,6" />
                             <Button Content="Reset App &amp; Clear All Data"
                                     Style="{StaticResource DestructiveButtonStyle}"
                                     Command="{Binding ResetAppDataCommand}"
@@ -285,9 +276,10 @@
 
                     <!-- Diagnostics -->
                     <Border Style="{StaticResource SurfaceCardStyle}"
+                            Margin="0,0,0,12"
                             Visibility="{Binding IsDiagnosticsCategory, Converter={StaticResource BoolVisibilityConverter}}">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,12">
+                            <DockPanel Margin="0,0,0,8">
                                 <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <ui:ProgressRing IsIndeterminate="True"
                                                      Width="18"
@@ -320,44 +312,44 @@
                                     <Run Text="DevMaster Version: " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.AppVersion, Mode=OneWay}" />
                                     <Run Text="   •   .NET Runtime: " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.RuntimeDescription, Mode=OneWay}" />
                                 </TextBlock>
-                                <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,14" TextWrapping="Wrap">
+                                <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,4" TextWrapping="Wrap">
                                     <Run Text="Windows OS: " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.OsDescription, Mode=OneWay}" />
                                 </TextBlock>
 
-                                <Separator Margin="0,0,0,14" Background="{DynamicResource DividerBrush}" />
+                                <Border Height="2" Margin="0,10,0,10" Background="{DynamicResource BorderStrongBrush}" />
 
-                                <TextBlock Text="Storage &amp; Directories" Style="{StaticResource CardTitleTextStyle}" Margin="0,0,0,6" />
-                                <TextBlock Style="{StaticResource MonospaceTextStyle}" Margin="0,0,0,3" TextWrapping="Wrap">
+                                <TextBlock Text="Storage &amp; Directories" Style="{StaticResource CardTitleTextStyle}" Margin="0,0,0,4" />
+                                <TextBlock Style="{StaticResource MonospaceTextStyle}" Margin="0,0,0,2" TextWrapping="Wrap">
                                     <Run Text="Database: " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.DatabasePath, Mode=OneWay}" />
                                 </TextBlock>
-                                <TextBlock Style="{StaticResource MonospaceTextStyle}" Margin="0,0,0,3" TextWrapping="Wrap">
+                                <TextBlock Style="{StaticResource MonospaceTextStyle}" Margin="0,0,0,2" TextWrapping="Wrap">
                                     <Run Text="Data:     " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.DataDirectory, Mode=OneWay}" />
                                 </TextBlock>
-                                <TextBlock Style="{StaticResource MonospaceTextStyle}" Margin="0,0,0,3" TextWrapping="Wrap">
+                                <TextBlock Style="{StaticResource MonospaceTextStyle}" Margin="0,0,0,2" TextWrapping="Wrap">
                                     <Run Text="Backups:  " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.BackupsDirectory, Mode=OneWay}" />
                                 </TextBlock>
-                                <TextBlock Style="{StaticResource MonospaceTextStyle}" Margin="0,0,0,14" TextWrapping="Wrap">
+                                <TextBlock Style="{StaticResource MonospaceTextStyle}" Margin="0,0,0,4" TextWrapping="Wrap">
                                     <Run Text="Logs:     " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.LogsDirectory, Mode=OneWay}" />
                                 </TextBlock>
 
-                                <Separator Margin="0,0,0,14" Background="{DynamicResource DividerBrush}" />
+                                <Border Height="2" Margin="0,10,0,10" Background="{DynamicResource BorderStrongBrush}" />
 
-                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
-                                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,20,4">
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,20,2">
                                         <Run Text="Projects: " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.ProjectCount, Mode=OneWay}" />
                                     </TextBlock>
-                                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,20,4">
+                                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,20,2">
                                         <Run Text="Scan History: " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.ScanHistoryCount, Mode=OneWay}" />
                                     </TextBlock>
-                                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,20,4">
+                                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,20,2">
                                         <Run Text="Install History: " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.InstallHistoryCount, Mode=OneWay}" />
                                     </TextBlock>
-                                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,4">
+                                    <TextBlock Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,2">
                                         <Run Text="Active Processes: " FontWeight="SemiBold" /><Run Text="{Binding Diagnostics.ActiveRunCount, Mode=OneWay}" />
                                     </TextBlock>
                                 </WrapPanel>
 
-                                <Separator Margin="0,0,0,14" Background="{DynamicResource DividerBrush}" />
+                                <Border Height="2" Margin="0,10,0,10" Background="{DynamicResource BorderStrongBrush}" />
 
                                 <TextBlock Text="Detected Launch Tools" Style="{StaticResource CardTitleTextStyle}" Margin="0,0,0,8" />
                                 <ItemsControl ItemsSource="{Binding Diagnostics.LaunchTools}">
@@ -395,7 +387,7 @@
                     <Border Style="{StaticResource SurfaceCardStyle}"
                             Visibility="{Binding IsLogsCategory, Converter={StaticResource BoolVisibilityConverter}}">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,12">
+                            <DockPanel Margin="0,0,0,8">
                                 <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <ui:ProgressRing IsIndeterminate="True"
                                                      Width="18"
@@ -451,14 +443,13 @@
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
                                     <ColumnDefinition Width="150" />
                                 </Grid.ColumnDefinitions>
-                                <TextBox Grid.Column="0"
-                                         Style="{StaticResource CompactTextBoxStyle}"
-                                         Text="{Binding LogSearchText, UpdateSourceTrigger=PropertyChanged}"
-                                         Margin="0,0,8,0"
-                                         ToolTip="Search log messages" />
-                                <ComboBox Grid.Column="1"
+                                <controls:SearchBox Grid.Column="0"
+                                                    Text="{Binding LogSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                    Placeholder="Search log messages..." />
+                                <ComboBox Grid.Column="2"
                                           Style="{StaticResource CompactComboBoxStyle}"
                                           ItemsSource="{Binding LogLevelFilters}"
                                           SelectedItem="{Binding LogLevelFilter, Mode=TwoWay}" />

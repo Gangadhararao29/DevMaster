@@ -116,7 +116,7 @@ public sealed partial class WorkspacesViewModel : ObservableObject
     [RelayCommand]
     private void ImportWorkspaceRoot()
     {
-        _session.SettingsCategory = "Workspace";
+        _session.SettingsCategory = "General";
         _navigation.Navigate(NavigationPageKey.Settings);
     }
 
@@ -213,10 +213,12 @@ public sealed partial class WorkspacesViewModel : ObservableObject
     public async Task ToggleFavouriteAsync(ProjectRecord? project)
     {
         if (project is null) return;
+        var nextFavourite = !project.IsFavourite;
         try
         {
-            await _store.SetProjectFavouriteAsync(project.Id, !project.IsFavourite);
-            await LoadProjectsAsync();
+            await _store.SetProjectFavouriteAsync(project.Id, nextFavourite);
+            project.IsFavourite = nextFavourite;
+            ApplyFilter();
         }
         catch (Exception ex)
         {

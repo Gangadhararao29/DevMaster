@@ -149,15 +149,22 @@
                 </controls:EmptyState.ActionContent>
             </controls:EmptyState>
 
-            <!-- Default: Compact Project List (DataGrid) -->
-            <DataGrid x:Name="ProjectsDataGrid"
-                      Style="{StaticResource DevMasterDataGridStyle}"
-                      ItemsSource="{Binding FilteredProjects}"
-                      SelectedItem="{Binding SelectedProject, Mode=TwoWay}"
-                      MouseDoubleClick="OnProjectRowDoubleClick"
-                      Visibility="{Binding IsCompactGridView, Converter={StaticResource BoolVisibilityConverter}}">
+            <!-- Project Views (hidden when empty) -->
+            <Grid Visibility="{Binding HasNoProjects, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}">
+                <!-- Default: Compact Project List (DataGrid) -->
+                <DataGrid x:Name="ProjectsDataGrid"
+                          Style="{StaticResource DevMasterDataGridStyle}"
+                          ItemsSource="{Binding FilteredProjects}"
+                          SelectedItem="{Binding SelectedProject, Mode=TwoWay}"
+                          MouseDoubleClick="OnProjectRowDoubleClick"
+                          Visibility="{Binding IsCompactGridView, Converter={StaticResource BoolVisibilityConverter}}">
                 <DataGrid.Columns>
                     <DataGridTemplateColumn Header="★" Width="48">
+                        <DataGridTemplateColumn.HeaderStyle>
+                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource DevMasterDataGridColumnHeaderStyle}">
+                                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTemplateColumn.HeaderStyle>
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Button Style="{StaticResource IconButtonStyle}"
@@ -170,19 +177,20 @@
                                         AutomationProperties.Name="Toggle Favourite"
                                         Command="{Binding DataContext.ToggleFavouriteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}">
-                                    <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <ui:SymbolIcon Symbol="Star20"
-                                                       FontSize="15"
-                                                       Foreground="{DynamicResource TextMutedBrush}"
-                                                       Visibility="{Binding IsFavourite, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}" />
-                                        <TextBlock Text="★"
-                                                   FontFamily="Segoe UI Symbol"
-                                                   FontSize="15"
-                                                   Foreground="{DynamicResource WarningBrush}"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center"
-                                                   Visibility="{Binding IsFavourite, Converter={StaticResource BoolVisibilityConverter}}" />
-                                    </Grid>
+                                    <ui:SymbolIcon Symbol="Star20" FontSize="16">
+                                        <ui:SymbolIcon.Style>
+                                            <Style TargetType="ui:SymbolIcon">
+                                                <Setter Property="Filled" Value="False" />
+                                                <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsFavourite}" Value="True">
+                                                        <Setter Property="Filled" Value="True" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ui:SymbolIcon.Style>
+                                    </ui:SymbolIcon>
                                 </Button>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
@@ -238,15 +246,7 @@
                                             Margin="0,0,2,0"
                                             Command="{Binding DataContext.OpenWorkspaceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}">
-                                        <ui:SymbolIcon Symbol="Open20" FontSize="15" />
-                                    </Button>
-                                    <Button Style="{StaticResource IconButtonStyle}"
-                                            ToolTip="Run Project Doctor"
-                                            AutomationProperties.Name="Run Project Doctor"
-                                            Margin="0,0,2,0"
-                                            Command="{Binding DataContext.RunProjectDoctorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding}">
-                                        <ui:SymbolIcon Symbol="DocumentSearch20" FontSize="15" />
+                                        <ui:SymbolIcon Symbol="Open20" FontSize="16" Filled="True" />
                                     </Button>
                                     <Button Style="{StaticResource IconButtonStyle}"
                                             ToolTip="Open Folder in Explorer"
@@ -254,7 +254,7 @@
                                             Margin="0,0,2,0"
                                             Command="{Binding DataContext.OpenProjectFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}">
-                                        <ui:SymbolIcon Symbol="Folder20" FontSize="15" />
+                                        <ui:SymbolIcon Symbol="Folder20" FontSize="16" Filled="True" />
                                     </Button>
                                     <Button Style="{StaticResource IconButtonStyle}"
                                             ToolTip="Edit Project"
@@ -262,7 +262,7 @@
                                             Margin="0,0,2,0"
                                             Command="{Binding DataContext.EditProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}">
-                                        <ui:SymbolIcon Symbol="Edit20" FontSize="15" />
+                                        <ui:SymbolIcon Symbol="Edit20" FontSize="16" Filled="True" />
                                     </Button>
                                     <Button Style="{StaticResource IconButtonStyle}"
                                             ToolTip="Delete Project"
@@ -270,7 +270,7 @@
                                             Foreground="{DynamicResource DangerBrush}"
                                             Command="{Binding DataContext.DeleteProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}">
-                                        <ui:SymbolIcon Symbol="Delete20" FontSize="15" />
+                                        <ui:SymbolIcon Symbol="Delete20" FontSize="16" Filled="True" />
                                     </Button>
                                 </StackPanel>
                             </DataTemplate>
@@ -339,14 +339,20 @@
                                                     AutomationProperties.Name="Toggle Favourite"
                                                     Command="{Binding DataContext.ToggleFavouriteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding}">
-                                                <Grid>
-                                                    <ui:SymbolIcon Symbol="Star20" FontSize="15"
-                                                                   Visibility="{Binding IsFavourite, Converter={StaticResource BoolVisibilityConverter}, ConverterParameter=Invert}" />
-                                                    <TextBlock Text="★" FontFamily="Segoe UI Symbol" FontSize="15"
-                                                               Foreground="{DynamicResource WarningBrush}"
-                                                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                               Visibility="{Binding IsFavourite, Converter={StaticResource BoolVisibilityConverter}}" />
-                                                </Grid>
+                                                <ui:SymbolIcon Symbol="Star20" FontSize="16">
+                                                    <ui:SymbolIcon.Style>
+                                                        <Style TargetType="ui:SymbolIcon">
+                                                            <Setter Property="Filled" Value="False" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsFavourite}" Value="True">
+                                                                    <Setter Property="Filled" Value="True" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ui:SymbolIcon.Style>
+                                                </ui:SymbolIcon>
                                             </Button>
                                         </StackPanel>
                                         <TextBlock Text="{Binding Name}"
@@ -403,6 +409,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>

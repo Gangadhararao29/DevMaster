@@ -288,9 +288,17 @@
                     BorderBrush="{DynamicResource BorderSubtleBrush}"
                     BorderThickness="0,0,1,0">
                 <Border.Resources>
-                    <Style x:Key="CollapsibleNavItemStyle" TargetType="RadioButton" BasedOn="{StaticResource NavItemButtonStyle}" />
+                    <Style x:Key="CollapsibleNavItemStyle" TargetType="RadioButton" BasedOn="{StaticResource NavItemButtonStyle}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsNavigationCollapsed}" Value="True">
+                                <Setter Property="Margin" Value="6,1" />
+                                <Setter Property="Padding" Value="5,7" />
+                                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
                     <Style x:Key="NavIconStyle" TargetType="ui:SymbolIcon">
-                        <Setter Property="FontSize" Value="17" />
+                        <Setter Property="FontSize" Value="18" />
                         <Setter Property="Margin" Value="0,0,10,0" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsNavigationCollapsed}" Value="True">
@@ -309,7 +317,7 @@
                     <Style x:Key="CollapsibleNavSectionHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource NavSectionHeaderStyle}">
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsNavigationCollapsed}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Setter Property="Visibility" Value="Hidden" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>

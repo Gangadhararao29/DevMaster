@@ -404,8 +404,18 @@
             <!-- 6. Recommendations & Execution -->
             <TabItem Header="Recommendations &amp; Fix">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <Border Style="{StaticResource SurfaceCardStyle}" Padding="12,4">
-                        <ItemsControl ItemsSource="{Binding ExecutionActions}">
+                    <StackPanel>
+                        <Border Style="{StaticResource CompactCardStyle}"
+                                Margin="0,0,0,8"
+                                Visibility="{Binding ExecutionActions.Count, Converter={StaticResource CountVisibilityConverter}, ConverterParameter=Invert}">
+                            <TextBlock Text="No actionable updates available within declared version ranges. Check the Outdated tab for major releases outside current semver constraints."
+                                       Style="{StaticResource PageDescriptionTextStyle}"
+                                       TextWrapping="Wrap" />
+                        </Border>
+                        <Border Style="{StaticResource SurfaceCardStyle}"
+                                Padding="12,4"
+                                Visibility="{Binding ExecutionActions.Count, Converter={StaticResource CountVisibilityConverter}}">
+                            <ItemsControl ItemsSource="{Binding ExecutionActions}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -449,7 +459,8 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                    </Border>
+                        </Border>
+                    </StackPanel>
                 </ScrollViewer>
             </TabItem>
         </TabControl>

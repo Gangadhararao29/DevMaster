@@ -307,11 +307,6 @@ public sealed class DevMasterSqliteStore : IDevMasterStore, IDisposable
         var gateAcquired = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_ambientTx.Value is null)
-            {
-                CreateBackupCore("pre-reset", 10);
-            }
-
             ExecuteWithConnection(conn =>
             {
                 using var cmd = CreateCommand(conn);

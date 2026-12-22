@@ -43,8 +43,11 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
 
     public IReadOnlyList<ToolDefinition> AvailableTools { get; }
     public ObservableCollection<VersionCatalogEntry> CatalogVersions { get; } = [];
+    public ObservableCollection<VersionOptionItem> VersionOptions { get; } = [];
     public ObservableCollection<PlanAction> PlanActions { get; } = [];
     public ObservableCollection<string> SelectedActionLogs { get; } = [];
+
+    public sealed record VersionOptionItem(string Version, string Tag, StatusTone TagTone);
 
     public SetupAssistantViewModel(
         IToolCatalogue catalogue,
@@ -103,6 +106,7 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
     partial void OnSelectedToolChanged(ToolDefinition? value)
     {
         CatalogVersions.Clear();
+        VersionOptions.Clear();
         CatalogSnapshot = null;
         SelectedCatalogVersion = null;
         TargetVersion = string.Empty;
@@ -126,9 +130,12 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
             {
                 CatalogSnapshot = snapshot;
                 CatalogVersions.Clear();
+                VersionOptions.Clear();
                 foreach (var v in snapshot.AvailableVersions)
                 {
                     CatalogVersions.Add(v);
+                    var (tag, tone) = GetVersionTag(v, snapshot);
+                    VersionOptions.Add(new VersionOptionItem(v.Version, tag, tone));
                 }
                 if (!string.IsNullOrWhiteSpace(snapshot.RecommendedVersion) && string.IsNullOrWhiteSpace(TargetVersion))
                 {
@@ -143,6 +150,29 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
         {
             IsLoadingVersions = false;
         }
+    }
+
+    private static (string Tag, StatusTone Tone) GetVersionTag(VersionCatalogEntry entry, VersionCatalogSnapshot snapshot)
+    {
+        if (!string.IsNullOrWhiteSpace(snapshot.LatestLtsVersion) &&
+            string.Equals(entry.Version, snapshot.LatestLtsVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            return ("Latest LTS", StatusTone.Success);
+        }
+
+        if (!string.IsNullOrWhiteSpace(snapshot.LatestStableVersion) &&
+            string.Equals(entry.Version, snapshot.LatestStableVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            return ("Latest Stable", StatusTone.Info);
+        }
+
+        if (!string.IsNullOrWhiteSpace(snapshot.RecommendedVersion) &&
+            string.Equals(entry.Version, snapshot.RecommendedVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            return ("Recommended", StatusTone.Accent);
+        }
+
+        return (entry.Channel.ToString(), StatusTone.Neutral);
     }
 
     [RelayCommand]
@@ -230,21 +260,44 @@ public sealed partial class SetupAssistantViewModel : ObservableObject
     [RelayCommand]
     public async Task GeneratePlanFromProjectAsync()
     {
-        if (string.IsNullOrWhiteSpace(_session.DoctorTargetProjectPath) || !Directory.Exists(_session.DoctorTargetProjectPath))
+        var targetPath = _session.DoctorTargetProjectPath;
+        if (string.IsNullOrWhiteSpace(targetPath) && !string.IsNullOrWhiteSpace(_session.SelectedProjectId))
         {
-            _notifications.Notify("No project analyzed", "Analyze a project in Project Doctor first, or generate a single-tool plan above.", StatusTone.Info);
+            var project = await _store.GetProjectAsync(_session.SelectedProjectId);
+            targetPath = project?.RootPath;
+        }
+
+        if (string.IsNullOrWhiteSpace(targetPath) || !Directory.Exists(targetPath))
+        {
+            _notifications.Notify("No project selected", "Select a project in Workspaces or Project Doctor first, or build a single-tool plan below.", StatusTone.Info);
             return;
         }
 
         IsWorking = true;
+        ProgressMessage = $"Scanning workstation and analyzing '{Path.GetFileName(targetPath)}' for runtime mismatches...";
         try
         {
             var offline = await _offlineModeProvider.IsOfflineAsync();
             var scan = await _scanner.ScanAllAsync(offline: offline);
-            var analysis = await _projectAnalyzer.AnalyzeAsync(_session.DoctorTargetProjectPath!, scan.Tools);
+            var analysis = await _projectAnalyzer.AnalyzeAsync(targetPath, scan.Tools);
             var plan = _planGenerator.CreatePlan(analysis);
             await _store.SaveRemediationPlanAsync(plan, "project-remediation");
             ApplyPlan(plan);
+
+            if (plan.Actions.Count == 0)
+            {
+                _notifications.Notify(
+                    "No Runtime Mismatches",
+                    $"Project '{analysis.ProjectName}' already satisfies all detected runtime requirements.",
+                    StatusTone.Success);
+            }
+            else
+            {
+                _notifications.Notify(
+                    "Remediation Plan Ready",
+                    $"Generated {plan.Actions.Count} action(s) for '{analysis.ProjectName}'.",
+                    StatusTone.Info);
+            }
         }
         catch (Exception ex)
         {

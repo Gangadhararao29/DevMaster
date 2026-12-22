@@ -40,14 +40,16 @@
                     <TextBlock Text="1. Configure Tool &amp; Version" Style="{StaticResource CardTitleTextStyle}" VerticalAlignment="Center" />
                 </DockPanel>
 
-                <Grid Margin="0,0,0,10">
+                <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2*" MinWidth="180" />
-                        <ColumnDefinition Width="10" />
-                        <ColumnDefinition Width="110" />
-                        <ColumnDefinition Width="10" />
-                        <ColumnDefinition Width="1.2*" MinWidth="140" />
-                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="1.6*" MinWidth="150" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="105" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="1.6*" MinWidth="170" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="8" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="8" />
                         <ColumnDefinition Width="Auto" />
@@ -72,69 +74,65 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="4">
-                        <TextBlock Text="Target Version (optional)" Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,4" />
-                        <Grid>
-                            <TextBox Style="{StaticResource CompactTextBoxStyle}"
-                                     Text="{Binding TargetVersion, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="Optional exact version (e.g. 22.12.0)" />
-                            <TextBlock Text="e.g. 22.12.0"
-                                       Foreground="{DynamicResource TextMutedBrush}"
-                                       FontSize="12.5"
-                                       VerticalAlignment="Center"
-                                       Margin="10,0,8,0"
-                                       IsHitTestVisible="False"
-                                       TextTrimming="CharacterEllipsis"
-                                       Visibility="{Binding TargetVersion, Converter={StaticResource StringVisibilityConverter}, ConverterParameter=Invert}" />
-                        </Grid>
+                        <TextBlock Text="Version" Style="{StaticResource MetadataTextStyle}" Margin="0,0,0,4" />
+                        <ComboBox Style="{StaticResource CompactComboBoxStyle}"
+                                  IsEditable="False"
+                                  ItemsSource="{Binding VersionOptions}"
+                                  SelectedValue="{Binding TargetVersion, Mode=TwoWay}"
+                                  SelectedValuePath="Version"
+                                  ToolTip="Click Load Versions to populate available versions">
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel LastChildFill="False">
+                                        <TextBlock DockPanel.Dock="Left"
+                                                   Text="{Binding Version}"
+                                                   FontFamily="{StaticResource MonoFontFamily}"
+                                                   FontWeight="SemiBold"
+                                                   VerticalAlignment="Center" />
+                                        <controls:StatusBadge DockPanel.Dock="Right"
+                                                              Text="{Binding Tag}"
+                                                              Tone="{Binding TagTone}"
+                                                              Margin="12,0,0,0" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
                     </StackPanel>
 
                     <Button Grid.Column="6"
-                            Content="Check WinGet"
                             Style="{StaticResource SecondaryButtonStyle}"
-                            Command="{Binding CheckAvailabilityCommand}"
-                            VerticalAlignment="Bottom" />
+                            Command="{Binding LoadAvailableVersionsCommand}"
+                            ToolTip="Load available versions from release feeds"
+                            VerticalAlignment="Bottom">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:ProgressRing IsIndeterminate="True"
+                                             Width="14"
+                                             Height="14"
+                                             Foreground="{DynamicResource AccentBrush}"
+                                             Margin="0,0,6,0"
+                                             Visibility="{Binding IsLoadingVersions, Converter={StaticResource BoolVisibilityConverter}}" />
+                            <TextBlock Text="Load Versions" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
                     <Button Grid.Column="8"
+                            Content="Check WinGet"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            Command="{Binding CheckAvailabilityCommand}"
+                            ToolTip="Verify whether this package is available in WinGet or npm"
+                            VerticalAlignment="Bottom" />
+
+                    <Button Grid.Column="10"
                             Content="Build Plan"
                             Style="{StaticResource PrimaryButtonStyle}"
                             Command="{Binding GenerateSingleToolPlanCommand}"
                             VerticalAlignment="Bottom" />
                 </Grid>
-
-                <!-- Version Catalog Helper Row -->
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ui:ProgressRing IsIndeterminate="True"
-                                         Width="16"
-                                         Height="16"
-                                         Margin="0,0,8,0"
-                                         VerticalAlignment="Center"
-                                         Visibility="{Binding IsLoadingVersions, Converter={StaticResource BoolVisibilityConverter}}" />
-                        <Button Content="Load Versions"
-                                Style="{StaticResource SubtleButtonStyle}"
-                                MinHeight="28"
-                                Padding="10,2"
-                                Margin="0,0,4,0"
-                                Command="{Binding LoadAvailableVersionsCommand}" />
-                        <Button Content="Latest LTS"
-                                Style="{StaticResource SubtleButtonStyle}"
-                                MinHeight="28"
-                                Padding="10,2"
-                                Margin="0,0,4,0"
-                                Command="{Binding SelectLatestLtsVersionCommand}" />
-                        <Button Content="Latest Stable"
-                                Style="{StaticResource SubtleButtonStyle}"
-                                MinHeight="28"
-                                Padding="10,2"
-                                Command="{Binding SelectLatestStableVersionCommand}" />
-                    </StackPanel>
-                    <ComboBox Style="{StaticResource CompactComboBoxStyle}"
-                              ItemsSource="{Binding CatalogVersions}"
-                              SelectedItem="{Binding SelectedCatalogVersion, Mode=TwoWay}"
-                              DisplayMemberPath="Version"
-                              MinWidth="220"
-                              Margin="0,0,10,0"
-                              ToolTip="Select an available version from the version catalog" />
-                </DockPanel>
 
                 <TextBlock Text="{Binding Availability.Message}"
                            Style="{StaticResource MetadataTextStyle}"
@@ -307,13 +305,22 @@
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                             BorderThickness="1"
                             CornerRadius="{StaticResource ControlCornerRadius}"
-                            Padding="6">
-                        <ListBox ItemsSource="{Binding SelectedActionLogs}"
-                                 Background="Transparent"
-                                 BorderThickness="0"
-                                 Foreground="{DynamicResource TerminalForegroundBrush}"
-                                 FontFamily="{StaticResource MonoFontFamily}"
-                                 FontSize="11.5" />
+                            Padding="10">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl ItemsSource="{Binding SelectedActionLogs}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}"
+                                                   Foreground="{DynamicResource TerminalForegroundBrush}"
+                                                   FontFamily="{StaticResource MonoFontFamily}"
+                                                   FontSize="11.5"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,2" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </Border>
                 </Grid>
             </Border>

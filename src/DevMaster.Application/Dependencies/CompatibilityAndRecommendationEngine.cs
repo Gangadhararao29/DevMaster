@@ -172,9 +172,17 @@ public static class DependencyInventoryAndRecommendationEngine
 
         foreach (var dep in dependencies.Where(d => d.Classification == DependencyClassification.Direct && d.Status == DependencyStatus.Outdated))
         {
+            var currentVer = dep.ResolvedVersion ?? dep.DeclaredVersion;
             var targetVer = dep.Compatibility == CompatibilityStatus.Compatible
                 ? dep.LatestCompatibleVersion
                 : dep.LatestCompatibleVersion ?? dep.LatestStableVersion;
+
+            if (string.IsNullOrWhiteSpace(targetVer) ||
+                (!string.IsNullOrWhiteSpace(currentVer) &&
+                 string.Equals(targetVer.Trim(), currentVer.Trim(), StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
 
             var isMajor = dep.UpdateKind == UpdateKind.Major;
             var cmd = BuildUpdateCommand(dep.PackageManager, dep.Name, targetVer);

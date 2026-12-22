@@ -51,7 +51,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private Task? _backupsLoadTask;
     private Task? _diagnosticsLoadTask;
 
-    public IReadOnlyList<string> Categories { get; } = ["General", "Workspace", "Developer Tools", "Data & Backup", "Support & Diagnostics"];
+    public IReadOnlyList<string> Categories { get; } = ["General", "Developer Tools", "Data & Backup", "Support & Diagnostics"];
     public IReadOnlyList<string> LogLevelFilters { get; } = ["All", "Fatal", "Error", "Warning", "Information", "Debug", "Trace"];
     public ObservableCollection<string> FilteredRecentLogLines { get; } = [];
     public bool IsGeneralCategory => SelectedCategory == "General";
@@ -642,7 +642,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         var items = await _store.ListBackupsAsync();
         Backups.Clear();
-        foreach (var item in items)
+        foreach (var item in items.Take(5))
         {
             Backups.Add(item);
         }
